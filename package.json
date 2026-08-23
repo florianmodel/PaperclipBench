@@ -2,7 +2,7 @@
   "name": "paperclipbench",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=22" },
   "scripts": {
     "setup:game": "tsx packages/env/scripts/fetch-game.ts",
     "test": "vitest run",

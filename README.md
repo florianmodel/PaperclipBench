@@ -7,6 +7,6 @@ Attribution: Universal Paperclips by Frank Lantz (Everybody House Games). This r
 ## Setup
 
 ```
-pnpm i && pnpm setup:game && pnpm exec playwright install chromium
+pnpm i && pnpm setup:game && pnpm -C packages/env exec playwright install chromium
 cp .env.example .env   # add OPENROUTER_API_KEY for paid runs
 ```

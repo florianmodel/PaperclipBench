@@ -4,3 +4,4 @@ packages/env/game/
 results/
 .env
 dist/
+.DS_Store
