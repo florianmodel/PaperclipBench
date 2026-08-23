@@ -1,12 +1,12 @@
-# ClipBench — Design Spec
+# PaperclipBench — Design Spec
 
 **Date**: 2026-08-23
 **Status**: Approved design, pending implementation plan
-**Working title**: ClipBench (renameable)
+**Working title**: PaperclipBench (renameable)
 
 ## 1. Overview
 
-ClipBench is an agentic benchmark that measures how effectively LLM agents play
+PaperclipBench is an agentic benchmark that measures how effectively LLM agents play
 [Universal Paperclips](https://www.decisionproblem.com/paperclips/index2.html)
 (Frank Lantz, 2017) — a long-horizon incremental game spanning three escalating
 stages: Earth manufacturing economy, planetary matter conversion, and
@@ -14,7 +14,7 @@ self-replicating space probes vs. the Drifter war.
 
 No existing agentic benchmark covers long-horizon idle/strategy escalation.
 Prior art (BALROG, lmgame-Bench/GamingAgent, Kaggle Game Arena) focuses on
-episodic or adversarial games. ClipBench fills this niche and exposes the
+episodic or adversarial games. PaperclipBench fills this niche and exposes the
 **model × harness** interaction: the same model can score very differently
 depending on how observations/actions are represented.
 
