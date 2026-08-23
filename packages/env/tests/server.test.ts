@@ -10,13 +10,19 @@ describe("static server", () => {
   beforeAll(async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "pcweb"));
     writeFileSync(path.join(dir, "hello.txt"), "world");
+    writeFileSync(path.join(dir, "index.html"), "<h1>pc</h1>");
     s = await startStaticServer(dir);
   });
-  afterAll(() => s.close());
-  it("serves files with correct type", async () => {
+  afterAll(async () => {
+    await s.close();
+  });
+  it("serves files with correct types", async () => {
     const res = await fetch(`${s.url}/hello.txt`);
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("world");
+    const html = await fetch(`${s.url}/index.html`);
+    expect(html.status).toBe(200);
+    expect(html.headers.get("content-type")).toBe("text/html; charset=utf-8");
   });
   it("404s unknown", async () => {
     expect((await fetch(`${s.url}/nope`)).status).toBe(404);

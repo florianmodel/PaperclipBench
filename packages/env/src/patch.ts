@@ -1,4 +1,5 @@
 export function buildTickPatch(tickFactor: number): string {
+  if (!Number.isFinite(tickFactor) || tickFactor <= 0) throw new RangeError(`invalid tickFactor: ${tickFactor}`);
   return `
 (() => {
   const FACTOR = ${JSON.stringify(tickFactor)};

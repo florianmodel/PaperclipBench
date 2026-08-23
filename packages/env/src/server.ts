@@ -3,14 +3,16 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 const MIME: Record<string, string> = {
-  ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
   ".png": "image/png", ".mp3": "audio/mpeg", ".ico": "image/x-icon",
 };
 
-export interface StartedServer { url: string; close(): void; }
+export interface StartedServer { url: string; close(): Promise<void>; }
 
 export async function startStaticServer(rootDir: string): Promise<StartedServer> {
   const srv: Server = createServer(async (req, res) => {
+    req.on("error", () => {});
+    res.on("error", () => {});
     try {
       const urlPath = decodeURIComponent((req.url ?? "/").split("?")[0] ?? "/");
       const rel = urlPath === "/" ? "/index2.html" : urlPath;
@@ -26,5 +28,12 @@ export async function startStaticServer(rootDir: string): Promise<StartedServer>
   await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
   const addr = srv.address();
   if (!addr || typeof addr === "string") throw new Error("no port");
-  return { url: `http://127.0.0.1:${addr.port}`, close: () => srv.close() };
+  return {
+    url: `http://127.0.0.1:${addr.port}`,
+    close: () =>
+      new Promise<void>((resolve) => {
+        srv.closeAllConnections();
+        srv.close(() => resolve());
+      }),
+  };
 }
