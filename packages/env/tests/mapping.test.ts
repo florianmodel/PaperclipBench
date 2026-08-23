@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { SnapshotSchema, ActionSchema, stageOf, type Snapshot } from "../src/schema.js";
+import { ACTION_TO_DOM, domToActionId } from "../src/internals.js";
 
 const snap: Snapshot = {
   schemaVersion: 1,
@@ -28,5 +29,37 @@ describe("schema", () => {
     expect(stageOf(snap)).toBe(1);
     expect(stageOf({ ...snap, flags: { humanFlag: 0, spaceFlag: 0, battleFlag: 0, swarmStatus: 7 } })).toBe(2);
     expect(stageOf({ ...snap, flags: { humanFlag: 0, spaceFlag: 1, battleFlag: 0, swarmStatus: 7 } })).toBe(3);
+  });
+});
+describe("internals mapping", () => {
+  it("maps every non-price action to a DOM mapping", () => {
+    for (const a of [
+      "buy_wire","toggle_wirebuyer","buy_autoclipper","buy_megaclipper","buy_ads",
+      "add_processor","add_memory","upgrade_invest_engine","make_harvester","make_wire_drone",
+      "make_factory","make_farm","make_battery","launch_probe","increase_max_trust",
+      "increase_probe_trust","new_tourney","run_tourney",
+    ]) expect(ACTION_TO_DOM[a]).toBeTruthy();
+  });
+  it("every mapped sample action parses as an Action", () => {
+    for (const m of Object.values(ACTION_TO_DOM)) {
+      expect(ActionSchema.safeParse(m.sampleAction).success).toBe(true);
+    }
+  });
+  it("maps probe stat handlers to compound ids", () => {
+    expect(domToActionId("raiseProbeSpeed(1)")).toBe("raise_probe_stat:speed");
+    expect(domToActionId("lowerProbeCombat(1)")).toBe("lower_probe_stat:combat");
+  });
+  it("maps core handlers", () => {
+    expect(domToActionId("buyWire(1000)")).toBe("buy_wire");
+    expect(domToActionId("makeClipper(1)")).toBe("buy_autoclipper");
+    expect(domToActionId("toggleWireBuyer()")).toBe("toggle_wirebuyer");
+    expect(domToActionId("clipClick(1)")).toBe("make_clips");
+    expect(domToActionId("raisePrice()")).toBe("raise_price");
+    expect(domToActionId("lowerPrice()")).toBe("lower_price");
+  });
+  it("unknown or cheat handlers map to empty string", () => {
+    expect(domToActionId("cheatMoney(9999)")).toBe("");
+    expect(domToActionId("reset()")).toBe("");
+    expect(domToActionId("")).toBe("");
   });
 });
