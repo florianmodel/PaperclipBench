@@ -32,13 +32,24 @@ export class PaperclipEnv {
       throw new Error("game mirror missing - run `pnpm setup:game` first");
     }
     const site = await startStaticServer(gameDir);
-    const browser = await chromium.launch({ headless: cfg.headless });
-    const context = await browser.newContext();
-    await context.addInitScript(NAME_SHIM_INIT);
-    await context.addInitScript(buildTickPatch(cfg.tickFactor));
-    const page = await context.newPage();
-    await page.goto(site.url, { waitUntil: "load" });
-    return new PaperclipEnv(browser, context, page, site, cfg);
+    let browser: Browser | undefined;
+    let context: BrowserContext | undefined;
+    try {
+      browser = await chromium.launch({ headless: cfg.headless });
+      context = await browser.newContext();
+      // __name shim MUST come before the tick patch: it protects tsx-transpiled
+      // evaluate callbacks; verified necessary under tsx, harmless elsewhere.
+      await context.addInitScript(NAME_SHIM_INIT);
+      await context.addInitScript(buildTickPatch(cfg.tickFactor));
+      const page = await context.newPage();
+      await page.goto(site.url, { waitUntil: "load" });
+      return new PaperclipEnv(browser, context, page, site, cfg);
+    } catch (e) {
+      if (context) await context.close().catch(() => {});
+      if (browser) await browser.close().catch(() => {});
+      await site.close();
+      throw e;
+    }
   }
 
   async newRun(): Promise<void> {

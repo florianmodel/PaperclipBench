@@ -66,15 +66,19 @@ export async function executeAction(page: Page, a: Action, snap: Snapshot): Prom
     case "make_clips": {
       const n = Math.max(1, Math.floor(Math.min(a.n, Math.floor(snap.wire))));
       try {
-        await page.evaluate(
+        const called = await page.evaluate(
           ([fn, k]) => {
             const g = globalThis as Record<string, unknown>;
             const f = g[fn];
-            if (typeof f === "function") (f as (x: number) => void)(k as number);
+            if (typeof f !== "function") return false;
+            (f as (x: number) => void)(k as number);
+            return true;
           },
           [MAKE_CLIPS_EVAL, n] as const,
         );
-        return { ok: true, detail: `clips=${n}` };
+        return called
+          ? { ok: true, detail: `clips=${n}` }
+          : { ok: false, reason: "dom_miss", detail: "clipClick not available" };
       } catch (e) {
         return {
           ok: false,
