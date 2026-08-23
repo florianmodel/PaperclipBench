@@ -4,3 +4,6 @@ export * from "./server.js";
 export * from "./patch.js";
 export * from "./internals.js";
 export * from "./extractor.js";
+export * from "./actions.js";
+export * from "./lifecycle.js";
+export * from "./driver.js";
