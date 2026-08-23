@@ -1,31 +1,36 @@
 export interface DomMapping {
+  fn: string;
   selector: string;
   sampleAction: Record<string, unknown> & { type: string };
 }
-const btn = (fn: string): string => `button[onclick^="${fn}"]`;
+const btn = (fn: string): string => `button[onclick^="${fn}("]`;
+const map = (id: string, fn: string): DomMapping => ({ fn, selector: btn(fn), sampleAction: { type: id } });
 
 export const MAKE_CLIPS_EVAL = "clipClick";
 
 export const ACTION_TO_DOM: Record<string, DomMapping> = {
-  buy_wire: { selector: btn("buyWire"), sampleAction: { type: "buy_wire" } },
-  toggle_wirebuyer: { selector: btn("toggleWireBuyer"), sampleAction: { type: "toggle_wirebuyer" } },
-  buy_autoclipper: { selector: btn("makeClipper"), sampleAction: { type: "buy_autoclipper" } },
-  buy_megaclipper: { selector: btn("makeMegaClipper"), sampleAction: { type: "buy_megaclipper" } },
-  buy_ads: { selector: btn("buyAds"), sampleAction: { type: "buy_ads" } },
-  add_processor: { selector: btn("addProc"), sampleAction: { type: "add_processor" } },
-  add_memory: { selector: btn("addMem"), sampleAction: { type: "add_memory" } },
-  upgrade_invest_engine: { selector: btn("investUpgrade"), sampleAction: { type: "upgrade_invest_engine" } },
-  make_harvester: { selector: btn("makeHarvester"), sampleAction: { type: "make_harvester" } },
-  make_wire_drone: { selector: btn("makeWireDrone"), sampleAction: { type: "make_wire_drone" } },
-  make_factory: { selector: btn("makeFactory"), sampleAction: { type: "make_factory" } },
-  make_farm: { selector: btn("makeFarm"), sampleAction: { type: "make_farm" } },
-  make_battery: { selector: btn("makeBattery"), sampleAction: { type: "make_battery" } },
-  launch_probe: { selector: btn("makeProbe"), sampleAction: { type: "launch_probe" } },
-  increase_max_trust: { selector: btn("increaseMaxTrust"), sampleAction: { type: "increase_max_trust" } },
-  increase_probe_trust: { selector: btn("increaseProbeTrust"), sampleAction: { type: "increase_probe_trust" } },
-  new_tourney: { selector: btn("newTourney"), sampleAction: { type: "new_tourney" } },
-  run_tourney: { selector: btn("runTourney"), sampleAction: { type: "run_tourney" } },
+  buy_wire: map("buy_wire", "buyWire"),
+  toggle_wirebuyer: map("toggle_wirebuyer", "toggleWireBuyer"),
+  buy_autoclipper: map("buy_autoclipper", "makeClipper"),
+  buy_megaclipper: map("buy_megaclipper", "makeMegaClipper"),
+  buy_ads: map("buy_ads", "buyAds"),
+  add_processor: map("add_processor", "addProc"),
+  add_memory: map("add_memory", "addMem"),
+  upgrade_invest_engine: map("upgrade_invest_engine", "investUpgrade"),
+  make_harvester: map("make_harvester", "makeHarvester"),
+  make_wire_drone: map("make_wire_drone", "makeWireDrone"),
+  make_factory: map("make_factory", "makeFactory"),
+  make_farm: map("make_farm", "makeFarm"),
+  make_battery: map("make_battery", "makeBattery"),
+  launch_probe: map("launch_probe", "makeProbe"),
+  increase_max_trust: map("increase_max_trust", "increaseMaxTrust"),
+  increase_probe_trust: map("increase_probe_trust", "increaseProbeTrust"),
+  new_tourney: map("new_tourney", "newTourney"),
+  run_tourney: map("run_tourney", "runTourney"),
 };
+
+const FN_TO_ACTION: Record<string, string> = {};
+for (const [id, m] of Object.entries(ACTION_TO_DOM)) FN_TO_ACTION[m.fn] = id;
 
 export const PRICE_BUTTONS = { raise: btn("raisePrice"), lower: btn("lowerPrice") };
 
@@ -54,10 +59,7 @@ export function domToActionId(onclickAttr: string): string {
   if (fn === "lowerPrice") return "lower_price";
   const stat = STAT_BY_FN[fn];
   if (stat) return `${fn.startsWith("raise") ? "raise" : "lower"}_probe_stat:${stat}`;
-  for (const [id, m] of Object.entries(ACTION_TO_DOM)) {
-    if (m.selector.includes(`"${fn}"`)) return id;
-  }
-  return "";
+  return FN_TO_ACTION[fn] ?? "";
 }
 
 export const SAVE_KEYS = [

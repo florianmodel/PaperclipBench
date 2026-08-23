@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { SnapshotSchema, ActionSchema, stageOf, type Snapshot } from "../src/schema.js";
-import { ACTION_TO_DOM, domToActionId } from "../src/internals.js";
+import { ACTION_TO_DOM, PROBE_STAT_BUTTONS, domToActionId } from "../src/internals.js";
 
 const snap: Snapshot = {
   schemaVersion: 1,
@@ -48,6 +48,21 @@ describe("internals mapping", () => {
   it("maps probe stat handlers to compound ids", () => {
     expect(domToActionId("raiseProbeSpeed(1)")).toBe("raise_probe_stat:speed");
     expect(domToActionId("lowerProbeCombat(1)")).toBe("lower_probe_stat:combat");
+  });
+  it("probe stat buttons round-trip through domToActionId both directions", () => {
+    for (const [stat, pair] of Object.entries(PROBE_STAT_BUTTONS)) {
+      const raiseFn = pair.raise.match(/onclick\^="([a-zA-Z]+)\("/)?.[1];
+      const lowerFn = pair.lower.match(/onclick\^="([a-zA-Z]+)\("/)?.[1];
+      if (!raiseFn || !lowerFn) throw new Error(`no handler fn in selectors for ${stat}`);
+      expect(domToActionId(`${raiseFn}(1)`)).toBe(`raise_probe_stat:${stat}`);
+      expect(domToActionId(`${lowerFn}(1)`)).toBe(`lower_probe_stat:${stat}`);
+    }
+  });
+  it("selectors are anchored to the open paren and cannot over-match", () => {
+    const buyWire = ACTION_TO_DOM["buy_wire"];
+    if (!buyWire) throw new Error("buy_wire mapping missing");
+    expect(buyWire.selector).toBe('button[onclick^="buyWire("]');
+    expect(domToActionId("buyWireExt(1)")).toBe("");
   });
   it("maps core handlers", () => {
     expect(domToActionId("buyWire(1000)")).toBe("buy_wire");
