@@ -1,7 +1,7 @@
 export function buildTickPatch(tickFactor: number): string {
   return `
 (() => {
-  const FACTOR = ${JSON.stringify(String(tickFactor))};
+  const FACTOR = ${JSON.stringify(tickFactor)};
   const orig = window.setInterval.bind(window);
   window.setInterval = (fn, delay, ...args) => {
     if (typeof delay === "number" && delay > 4) delay = Math.max(1, Math.round(delay / FACTOR));

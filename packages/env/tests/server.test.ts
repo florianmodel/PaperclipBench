@@ -26,7 +26,7 @@ describe("static server", () => {
 describe("tick patch", () => {
   it("embeds factor and scales delays above 4ms", () => {
     const src = buildTickPatch(20);
-    expect(src).toContain('"20"');
+    expect(src).toContain("= 20;");
     expect(src).toContain("delay > 4");
   });
 });
