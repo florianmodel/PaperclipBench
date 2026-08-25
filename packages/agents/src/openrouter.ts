@@ -53,7 +53,7 @@ export class OpenRouterClient {
         max_tokens: req.maxTokens ?? 1024,
       });
       if (res.ok) {
-        const j = (await res.json()) as {
+        let j: {
           choices?: Array<{
             message?: {
               content: string | null;
@@ -62,6 +62,16 @@ export class OpenRouterClient {
           }>;
           usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
         };
+        try {
+          j = (await res.json()) as typeof j;
+        } catch {
+          if (attempt >= 3) {
+            throw new Error(`openrouter request failed (${res.status}): unparseable JSON body`);
+          }
+          await res.text().catch(() => "");
+          await new Promise((r) => setTimeout(r, backoff * 2 ** (attempt - 1)));
+          continue;
+        }
         const msg = j.choices?.[0]?.message;
         return {
           content: msg?.content ?? "",
@@ -71,8 +81,8 @@ export class OpenRouterClient {
           usage: j.usage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
         };
       }
+      const txt = await res.text().catch(() => "");
       if (!RETRYABLE_STATUSES.has(res.status) || attempt >= 3) {
-        const txt = await res.text().catch(() => "");
         throw new Error(`openrouter request failed (${res.status}): ${txt.slice(0, 200)}`);
       }
       await new Promise((r) => setTimeout(r, backoff * 2 ** (attempt - 1)));

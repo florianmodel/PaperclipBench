@@ -78,6 +78,44 @@ describe("OpenRouterClient", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it("retries when a 200 response fails to parse, then succeeds", async () => {
+    fetchImpl
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError("Unexpected end of JSON input");
+        },
+        text: async () => "",
+      })
+      .mockResolvedValueOnce(
+        okResponse({
+          choices: [{ message: { role: "assistant", content: "parsed" } }],
+          usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 },
+        }),
+      );
+    const c = makeClient();
+    const res = await c.complete({ model: "openai/gpt-4o-mini", messages: [] });
+    expect(res.content).toBe("parsed");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("throws normalized /failed \\(200\\)/i after 3 unparseable 200s", async () => {
+    fetchImpl.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError("x");
+      },
+      text: async () => "",
+    });
+    const c = makeClient();
+    await expect(c.complete({ model: "openai/gpt-4o-mini", messages: [] })).rejects.toThrow(
+      /failed \(200\)/i,
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
   it("throws /failed/i after 3 attempts on persistent 500", async () => {
     fetchImpl.mockResolvedValue(errResponse(500));
     const c = makeClient();
