@@ -7,7 +7,7 @@ export const snapFixture: Snapshot = {
   funds: 12.5, margin: 0.25, wire: 990, wireCost: 20,
   ops: 1000, processors: 1, memory: 1, creativity: 0,
   trust: 2, nextTrust: 3000, maxTrust: 20, yomi: 0, honor: 0,
-  strategyPicker: 10,
+  strategyPicker: 10, portTotal: 0, bribeTier: 0,
   flags: { humanFlag: 1, spaceFlag: 0, battleFlag: 0, swarmStatus: 7 },
   matter: { available: 6e27, acquired: 0 },
   buildings: { clipmakerLevel: 1, megaClipperLevel: 0, factoryLevel: 0, harvesterLevel: 0, wireDroneLevel: 0, farmLevel: 0, batteryLevel: 0 },

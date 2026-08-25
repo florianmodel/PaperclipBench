@@ -35,4 +35,13 @@ describe("tick patch", () => {
     expect(src).toContain("= 20;");
     expect(src).toContain("delay > 4");
   });
+  it("compensates the 4ms timer clamp with multi-fire execution", () => {
+    const src = buildTickPatch(30);
+    // plan() derives runs from FACTOR*effective/delay - without this the
+    // compressed delay alone caps real acceleration at ~2.5x.
+    expect(src).toContain("FACTOR * effective");
+    expect(src).toContain("Math.round(delay / FACTOR)");
+    expect(src.match(/setInterval/)).not.toBeNull();
+    expect(src.match(/setTimeout/g)?.length).toBeGreaterThan(1);
+  });
 });

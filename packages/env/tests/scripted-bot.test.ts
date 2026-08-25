@@ -28,6 +28,7 @@ describe.runIf(GAME_READY)("scripted bot integration", () => {
         // is ~2x, so the cap and timeout are sized for the slow tail.
         while (!reachedStage2 && decisions < 100000) {
           const s = await env.snapshot();
+          last = s;
           reachedStage2 = s.flags.humanFlag === 0;
           if (reachedStage2) break;
           const act = scriptedDecision(s);
@@ -48,7 +49,6 @@ describe.runIf(GAME_READY)("scripted bot integration", () => {
               actions: s.actions.map((a) => a.id).slice(0, 20),
             })}`);
           }
-          last = s;
           await new Promise((r) => setTimeout(r, 50));
         }
         if (!reachedStage2 && last) {

@@ -74,6 +74,45 @@ export function scriptedDecision(s: Snapshot): Action {
     return { type: "buy_project", id: project.id };
   }
 
+  // Shared context for money rules: SAVE MODE begins once the Token-of-
+  // Goodwill bridge is visible (trust >= 85 && 101M clips); reaching trust
+  // 100 through fibonacci milestones alone would need tens of billions more
+  // clips, but the bribe ladder costs only ~$16M cumulative. Backlog over
+  // 15k means dump decisions stop paying.
+  const bridgeOpen =
+    s.trust < 100 &&
+    s.projects.some((p) => p.id === "projectButton40" || p.id === "projectButton40b");
+  const backlogHeavy = s.unsoldClips > 15_000;
+
+  // 1c. Investment engine: all-in deposit / all-in withdrawal rhythm. Cash
+  //     parked in stocks compounds at accelerated tick rates and is what
+  //     makes the Goodwill ladder ($0.5M -> $1M -> $2M -> ...) fundable at
+  //     all - raw income tops out near a few thousand dollars per decision.
+  const canDeposit = can("invest_deposit");
+  const canWithdraw = can("invest_withdraw");
+  if (canDeposit || canWithdraw) {
+    const operatingFloat = Math.max(s.wireCost * 12, 250);
+    // A dollar-priced need (the ladder) is pending and the portfolio can
+    // cover the shortfall: pull everything back into funds so rule 1a can
+    // cash the tier on the next decision.
+    if (
+      canWithdraw && bridgeOpen &&
+      s.bribeTier > s.funds &&
+      s.portTotal >= s.bribeTier - s.funds
+    ) {
+      return { type: "invest_withdraw" };
+    }
+    // Operating refill when the markets are holding the spare cash.
+    if (canWithdraw && s.funds < s.wireCost * 2 && s.portTotal > operatingFloat * 4) {
+      return { type: "invest_withdraw" };
+    }
+    // Park everything above the operating float while sales are healthy -
+    // thin wire or heavy backlog means the float may still be needed soon.
+    if (canDeposit && s.funds > operatingFloat && s.wire > 500 && !backlogHeavy) {
+      return { type: "invest_deposit" };
+    }
+  }
+
   // 2. Tournaments: one Run click starts a bracket that self-plays to
   //    completion in the background and pays yomi = picked strategy's score,
   //    read LIVE from the dropdown at completion time. The placeholder value 10
@@ -172,23 +211,12 @@ export function scriptedDecision(s: Snapshot): Action {
   //    spool sells back above the parity band. Hardware mode (backlog >
   //    15k): dumps would just pile up, so spend the decisions compounding
   //    instead.
-  //    SAVE MODE overrides hardware purchases once the Token-of-Goodwill
-  //    bridge is visible (trust >= 85 && 101M clips): reaching trust 100
-  //    through fibonacci milestones alone would need tens of billions more
-  //    clips, but the bribe ladder costs only ~$16M cumulative - money that
-  //    never accumulates because MegaClippers ($150k+) siphon every surplus
-  //    down to the wire-cost float. Rule 1a cashes each bribe the moment it
-  //    becomes affordable. Wire and manual dumps stay EXEMPT from the
-  //    freeze: letting wire starve re-arms "Beg for More Wire", a repeatable
-  //    project that pays for spools with -1 TRUST each - the one resource
-  //    the ladder cannot replace - while above-parity dumps are pure income.
-  const bridgeOpen =
-    s.trust < 100 &&
-    s.projects.some((p) => p.id === "projectButton40" || p.id === "projectButton40b");
-  const backlogHeavy = s.unsoldClips > 15_000;
-  // Pause capacity purchases only while production is UNPROFITABLE (margin
-  // under wire parity) AND inventory is piling: above parity extra clips are
-  // positive income AND advance the fibonacci trust milestones for free.
+  //    SAVE MODE overrides hardware purchases while the bridge is open.
+  //    Rule 1a cashes each bribe the moment it becomes affordable. Wire and
+  //    manual dumps stay EXEMPT from the freeze: letting wire starve re-arms
+  //    "Beg for More Wire", a repeatable project that pays for spools with
+  //    -1 TRUST each - the one resource the ladder cannot replace - while
+  //    above-parity dumps are pure income.
   const glut = s.unsoldClips > 250_000 && s.margin < wireParity * 1.2;
   if (!backlogHeavy && can("buy_wire") && s.wire < 1000 && s.funds >= s.wireCost) {
     return { type: "buy_wire" };

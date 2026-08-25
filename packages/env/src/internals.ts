@@ -29,6 +29,8 @@ export const ACTION_TO_DOM: Record<string, DomMapping> = {
   increase_probe_trust: map("increase_probe_trust", "increaseProbeTrust"),
   new_tourney: map("new_tourney", "newTourney"),
   run_tourney: map("run_tourney", "runTourney"),
+  invest_deposit: map("invest_deposit", "investDeposit"),
+  invest_withdraw: map("invest_withdraw", "investWithdraw"),
 };
 
 const FN_TO_ACTION: Record<string, string> = {};

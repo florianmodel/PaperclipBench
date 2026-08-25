@@ -22,6 +22,13 @@ describe("schema", () => {
     expect(ActionSchema.safeParse({ type: "pick_strat", strat: 1.5 }).success).toBe(false);
     expect(ActionSchema.safeParse({ type: "pick_strat" }).success).toBe(false);
   });
+  it("accepts investment engine actions and strips unknown extras", () => {
+    expect(ActionSchema.safeParse({ type: "invest_deposit" }).success).toBe(true);
+    expect(ActionSchema.safeParse({ type: "invest_withdraw" }).success).toBe(true);
+    const stripped = ActionSchema.safeParse({ type: "invest_deposit", amount: 5 });
+    expect(stripped.success).toBe(true);
+    if (stripped.success) expect("amount" in stripped.data).toBe(false);
+  });
   it("classifies stages from flags", () => {
     expect(stageOf(snap)).toBe(1);
     expect(stageOf({ ...snap, flags: { humanFlag: 0, spaceFlag: 0, battleFlag: 0, swarmStatus: 7 } })).toBe(2);
@@ -34,7 +41,7 @@ describe("internals mapping", () => {
       "buy_wire","toggle_wirebuyer","buy_autoclipper","buy_megaclipper","buy_ads",
       "add_processor","add_memory","upgrade_invest_engine","make_harvester","make_wire_drone",
       "make_factory","make_farm","make_battery","launch_probe","increase_max_trust",
-      "increase_probe_trust","new_tourney","run_tourney",
+      "increase_probe_trust","new_tourney","run_tourney","invest_deposit","invest_withdraw",
     ]) expect(ACTION_TO_DOM[a]).toBeTruthy();
   });
   it("every mapped sample action parses as an Action", () => {
@@ -68,6 +75,8 @@ describe("internals mapping", () => {
     expect(domToActionId("clipClick(1)")).toBe("make_clips");
     expect(domToActionId("raisePrice()")).toBe("raise_price");
     expect(domToActionId("lowerPrice()")).toBe("lower_price");
+    expect(domToActionId("investDeposit()")).toBe("invest_deposit");
+    expect(domToActionId("investWithdraw()")).toBe("invest_withdraw");
   });
   it("unknown or cheat handlers map to empty string", () => {
     expect(domToActionId("cheatMoney(9999)")).toBe("");
