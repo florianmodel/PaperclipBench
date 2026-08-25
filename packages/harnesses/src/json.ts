@@ -1,0 +1,52 @@
+import { ActionSchema, stageOf, type Snapshot } from "@pb/env";
+import { compactSnapshot } from "./shared.js";
+import type { Harness, ParseResult } from "./types.js";
+
+export class JsonHarness implements Harness {
+  id = "json" as const;
+  systemPrompt(): string {
+    return `You control an AI maximizing paperclip production (Universal Paperclips). You receive a JSON observation. Respond with EXACTLY one JSON object describing one action, chosen from "actions[].id" (use {"type": "<id>", ...params}); params: make_clips takes n:int; buy_project takes id:string; raise_probe_stat/lower_probe_stat take stat in speed|nav|rep|haz|fac|harv|wire|combat; raise_price/lower_price take optional n:int clicks. No prose.`;
+  }
+  render(s: Snapshot): string {
+    const obs: Record<string, unknown> = {
+      tick: s.ticks,
+      stage: stageOf(s),
+      resources: {
+        totalClips: s.totalClips,
+        unsoldClips: s.unsoldClips,
+        funds: s.funds,
+        price: s.margin,
+        wire: s.wire,
+        wireCost: s.wireCost,
+        ops: s.ops,
+        trust: s.trust,
+        creativity: s.creativity,
+        yomi: s.yomi,
+        honor: s.honor,
+      },
+      buildings: s.buildings,
+      projects: compactSnapshot(s),
+      actions: s.actions.filter((a) => a.enabled).map((a) => ({ id: a.id, label: a.label })),
+    };
+    if (stageOf(s) >= 2) obs.matter = s.matter;
+    if (stageOf(s) >= 3) {
+      obs.probes = s.probes;
+      obs.exploredPct = s.exploredPct;
+    }
+    return JSON.stringify(obs);
+  }
+  parse(text: string): ParseResult {
+    const m = text.match(/\{[\s\S]*\}/);
+    if (!m) return { ok: false, error: "no JSON object in reply" };
+    let obj: unknown;
+    try {
+      obj = JSON.parse(m[0]);
+    } catch {
+      return { ok: false, error: "reply contained malformed JSON" };
+    }
+    const r = ActionSchema.safeParse(obj);
+    return r.success
+      ? { ok: true, action: r.data }
+      : { ok: false, error: `action failed schema validation` };
+  }
+}
