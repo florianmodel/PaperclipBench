@@ -7,6 +7,20 @@ describe("MILESTONES weights", () => {
     const total = Object.values(MILESTONES).reduce((a, b) => a + b, 0);
     expect(total).toBe(1000);
   });
+  it("contains exactly the v1 key/weight table", () => {
+    expect(MILESTONES).toEqual({
+      first_clip: 5,
+      auto_1: 15,
+      projects_open: 30,
+      stage2_enter: 100,
+      stage2_complete: 150,
+      probe_launched: 250,
+      space_25: 100,
+      space_50: 75,
+      space_75: 75,
+      endgame: 200,
+    });
+  });
 });
 
 describe("detectMilestones", () => {
@@ -54,6 +68,24 @@ describe("detectMilestones", () => {
     const prev = withOverrides({ exploredPct: 10 });
     const curr = withOverrides({ exploredPct: 51 });
     expect(detectMilestones(prev, curr)).toEqual(["space_25", "space_50"]);
+  });
+
+  it("stage2_complete fires only on the full compound gate", () => {
+    const prev = withOverrides({ flags: { humanFlag: 1, spaceFlag: 0, battleFlag: 0, swarmStatus: 7 }, matter: { available: 6e27, acquired: 0 } });
+    const human = withOverrides({ flags: { humanFlag: 0, spaceFlag: 0, battleFlag: 0, swarmStatus: 7 }, matter: { available: 6e27, acquired: 5 } });
+    const spaceOnly = withOverrides({ flags: { humanFlag: 0, spaceFlag: 1, battleFlag: 0, swarmStatus: 7 }, matter: { available: 6e27, acquired: 5 } });
+    const full = withOverrides({ flags: { humanFlag: 0, spaceFlag: 1, battleFlag: 0, swarmStatus: 7 }, matter: { available: 0, acquired: 0 } });
+    expect(detectMilestones(prev, human)).not.toContain("stage2_complete");
+    expect(detectMilestones(prev, spaceOnly)).not.toContain("stage2_complete");
+    expect(detectMilestones(human, full)).toContain("stage2_complete");
+    expect(detectMilestones(full, full)).toEqual([]);
+  });
+
+  it("space_75 fires crossing 75 and never refires after regression", () => {
+    const prev = withOverrides({ exploredPct: 70 });
+    const curr = withOverrides({ exploredPct: 80 });
+    expect(detectMilestones(prev, curr)).toEqual(["space_75"]);
+    expect(detectMilestones(curr, curr)).toEqual([]);
   });
 
   it("endgame requires spaceFlag === 1 AND exploredPct >= 99.999", () => {

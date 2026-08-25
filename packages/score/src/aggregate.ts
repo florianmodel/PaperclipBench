@@ -16,7 +16,14 @@ export async function mergeResults(resultsRoot: string, configVersion = "v1"): P
   for (const id of ids) {
     try {
       const raw = await readFile(path.join(runsDir, id, "summary.json"), "utf8");
-      runs.push(JSON.parse(raw) as RunSummary);
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) &&
+        typeof (parsed as RunSummary).primaryScore === "number" &&
+        typeof (parsed as RunSummary).runId === "string"
+      ) {
+        runs.push(parsed as RunSummary);
+      }
     } catch {
       /* incomplete run dirs are skipped */
     }
