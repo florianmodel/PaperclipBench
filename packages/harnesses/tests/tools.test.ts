@@ -12,6 +12,36 @@ describe("tools harness tools()", () => {
     const first = tools[0] as { function?: { name?: string } };
     expect(first.function?.name).toBe("make_clips");
   });
+  it("never emits tool names with invalid characters (C1 regression)", () => {
+    const s = {
+      ...snap,
+      actions: [
+        { id: "make_clips", label: "Make Paperclip", enabled: true },
+        { id: "raise_probe_stat:speed", label: "Probe Speed +", enabled: true },
+      ],
+    };
+    for (const t of h.tools(s) as Array<{ function?: { name?: string } }>) {
+      expect(t.function?.name).toMatch(/^[a-zA-Z0-9_-]+$/);
+      expect(t.function?.name).not.toContain(":");
+    }
+  });
+  it("includes affordable repeatable projects in the buy_project enum", () => {
+    const s = {
+      ...snap,
+      projects: [{ id: "projectBribe", title: "Goodwill", tag: "", affordable: true, purchased: true }],
+    };
+    const buy = h.tools(s).find(
+      (t) => (t as { function?: { name?: string } }).function?.name === "buy_project",
+    ) as { function?: { parameters?: { properties?: { id?: { enum?: string[] } } } } };
+    expect(buy.function?.parameters?.properties?.id?.enum).toContain("projectBribe");
+  });
+  it("offers pick_strat whenever the picker element exists", () => {
+    const names = (s: ReturnType<typeof snapFixture>) =>
+      h.tools(s).map((t) => (t as { function?: { name?: string } }).function?.name);
+    // default fixture has strategyPicker=10 (placeholder), which still counts
+    expect(names(snap)).toContain("pick_strat");
+    expect(names({ ...snap, strategyPicker: -1 })).not.toContain("pick_strat");
+  });
 });
 
 describe("tools harness parse", () => {

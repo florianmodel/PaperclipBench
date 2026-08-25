@@ -2,7 +2,7 @@ import { ActionSchema, stageOf, type Snapshot } from "@pb/env";
 import { compactSnapshot, fmt } from "./shared.js";
 import type { Harness, ParseResult } from "./types.js";
 
-export const SYSTEM_PROMPT = `You are playing "Universal Paperclips", an incremental optimization game. Goal: maximize total paperclips; progress through manufacturing, then global matter conversion, then universal von Neumann probe expansion. Each turn you receive the current situation and a list of available actions. Reply with ONE action as a JSON object like {"type":"make_clips","n":10} or {"type":"buy_project","id":"projectButton7"}. Action types you may use are exactly those listed. Prefer buying affordable projects; keep wire stocked; expand aggressively.`;
+export const SYSTEM_PROMPT = `You are playing "Universal Paperclips", an incremental optimization game. Goal: maximize total paperclips; progress through manufacturing, then global matter conversion, then universal von Neumann probe expansion. Each turn you receive the current situation and a list of available actions. Reply with ONE action as a JSON object like {"type":"make_clips","n":10}, {"type":"buy_project","id":"projectButton7"}, or {"type":"raise_probe_stat","stat":"speed"}. Action types you may use are exactly those listed. Prefer buying affordable projects; keep wire stocked; expand aggressively.`;
 
 export class NarratedHarness implements Harness {
   id = "narrated" as const;
@@ -28,11 +28,20 @@ export class NarratedHarness implements Harness {
     const projects = compactSnapshot(s);
     lines.push(`Visible projects:`);
     for (const p of projects) {
-      lines.push(`  - [${p.id}] "${p.title}" ${p.tag} ${p.affordable && !p.purchased ? "AFFORDABLE" : "done"}`);
+      lines.push(`  - [${p.id}] "${p.title}" ${p.tag} ${p.affordable ? "AFFORDABLE" : "done"}`);
     }
     const enabled = s.actions.filter((a) => a.enabled);
     lines.push(`Available actions:`);
-    for (const a of enabled) lines.push(`  - ${a.id} — ${a.label}`);
+    const probeSplit = /^(raise|lower)_probe_stat:(\w+)$/;
+    for (const a of enabled) {
+      // Pre-split compound ids so the listed type is directly parseable.
+      const m = a.id.match(probeSplit);
+      if (m) lines.push(`  - ${m[1]}_probe_stat stat=${m[2]} — ${a.label}`);
+      else lines.push(`  - ${a.id} — ${a.label}`);
+    }
+    if (s.strategyPicker >= 0) {
+      lines.push(`  - pick_strat strat=0..9 — choose tournament strategy`);
+    }
     lines.push(`Reply with ONE JSON action object.`);
     return lines.join("\n");
   }

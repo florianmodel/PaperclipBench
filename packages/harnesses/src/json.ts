@@ -5,7 +5,7 @@ import type { Harness, ParseResult } from "./types.js";
 export class JsonHarness implements Harness {
   id = "json" as const;
   systemPrompt(): string {
-    return `You control an AI maximizing paperclip production (Universal Paperclips). You receive a JSON observation. Respond with EXACTLY one JSON object describing one action, chosen from "actions[].id" (use {"type": "<id>", ...params}); params: make_clips takes n:int; buy_project takes id:string; raise_probe_stat/lower_probe_stat take stat in speed|nav|rep|haz|fac|harv|wire|combat; raise_price/lower_price take optional n:int clicks. No prose.`;
+    return `You control an AI maximizing paperclip production (Universal Paperclips). You receive a JSON observation. Respond with EXACTLY one JSON object describing one action, chosen from "actions[].id" (use {"type": "<id>", ...params}); params: make_clips takes n:int; buy_project takes id:string; raise_probe_stat/lower_probe_stat take stat in speed|nav|rep|haz|fac|harv|wire|combat; raise_price/lower_price take optional n:int clicks; pick_strat takes strat:int 0..9 when offered. No prose.`;
   }
   render(s: Snapshot): string {
     const obs: Record<string, unknown> = {
@@ -20,13 +20,28 @@ export class JsonHarness implements Harness {
         wireCost: s.wireCost,
         ops: s.ops,
         trust: s.trust,
+        nextTrust: s.nextTrust,
+        maxTrust: s.maxTrust,
+        processors: s.processors,
+        memory: s.memory,
         creativity: s.creativity,
         yomi: s.yomi,
         honor: s.honor,
       },
       buildings: s.buildings,
       projects: compactSnapshot(s),
-      actions: s.actions.filter((a) => a.enabled).map((a) => ({ id: a.id, label: a.label })),
+      actions: [
+        ...s.actions
+          .filter((a) => a.enabled)
+          .map((a) => {
+            // Expand compound probe ids so listed types are directly usable.
+            const m = a.id.match(/^(raise|lower)_probe_stat:(\w+)$/);
+            return m ? { id: `${m[1]}_probe_stat`, stat: m[2], label: a.label } : { id: a.id, label: a.label };
+          }),
+        ...(s.strategyPicker >= 0
+          ? [{ id: "pick_strat", strat: "0..9", label: "choose tournament strategy" }]
+          : []),
+      ],
     };
     if (stageOf(s) >= 2) obs.matter = s.matter;
     if (stageOf(s) >= 3) {
@@ -42,7 +57,7 @@ export class JsonHarness implements Harness {
     try {
       obj = JSON.parse(m[0]);
     } catch {
-      return { ok: false, error: "reply contained malformed JSON" };
+      return { ok: false, error: "no valid JSON object could be parsed from reply" };
     }
     const r = ActionSchema.safeParse(obj);
     return r.success
