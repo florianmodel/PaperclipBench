@@ -28,6 +28,9 @@ export const SnapshotSchema = z.object({
   funds: num, margin: num, wire: num, wireCost: num,
   ops: num, processors: num, memory: num, creativity: num,
   trust: num, nextTrust: num, maxTrust: num, yomi: num, honor: num,
+  // Numeric value of #stratPicker: 10 = "Pick a Strat" placeholder (never
+  // chosen), 0..9 = a strategy slot is selected, -1 = element absent.
+  strategyPicker: num,
   flags: z.object({ humanFlag: num, spaceFlag: num, battleFlag: num, swarmStatus: num }),
   matter: z.object({ available: num, acquired: num }),
   buildings: z.object({
@@ -72,6 +75,7 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("increase_probe_trust") }),
   z.object({ type: z.literal("new_tourney") }),
   z.object({ type: z.literal("run_tourney") }),
+  z.object({ type: z.literal("pick_strat"), strat: z.number().int().min(0).max(9) }),
   z.object({ type: z.literal("noop") }),
 ]);
 export type Action = z.infer<typeof ActionSchema>;

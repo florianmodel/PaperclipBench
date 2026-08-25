@@ -1,5 +1,9 @@
 import type { Action, Snapshot } from "@pb/env";
 
+// Yomi budget: CEV(1000) + World Peace(5000) + Global Warming(1500) are the
+// yomi-cost trust projects worth buying; beyond that tournaments stop paying.
+const YOMI_TARGET = 8000;
+
 export function scriptedDecision(s: Snapshot): Action {
   const can = (id: string) => s.actions.some((a) => a.enabled && a.id === id);
 
@@ -26,23 +30,75 @@ export function scriptedDecision(s: Snapshot): Action {
 
   // ---- Stage 1 ----
 
-  // 1. Projects are one-time multipliers/unlocks (incl. end-game goodwill
-  //    bribes); unspent ops are wasted capacity. Their triggers gate them to
-  //    sensible moments, so always cash in whichever is affordable first.
-  const project = s.projects.find((p) => p.affordable && !p.purchased);
-  if (project) return { type: "buy_project", id: project.id };
+  // Creativity/yomi critical path: everything here gates stage 2. While
+  // creativity is still building, ALL other op-spending projects are deferred
+  // - every stray purchase knocks operations off the memory ceiling and
+  // creativity only accrues while ops sit exactly at saturation.
+  const CHAIN = new Set([
+    "projectButton3", "projectButton11", "projectButton12", "projectButton13",
+    "projectButton14", "projectButton15", "projectButton17", "projectButton19",
+    "projectButton20", "projectButton27", "projectButton28", "projectButton29",
+    "projectButton30", "projectButton31", "projectButton34", "projectButton35",
+    "projectButton40", "projectButton40b", "projectButton70",
+  ]);
 
-  // 2. Trust-budgeted self-improvement. Before Creativity unlocks (project3
-  //    triggers only when operations reach the memory ceiling EXACTLY), keep
-  //    memory tiny so saturation happens fast, and spend everything else on
-  //    processors. Afterwards, expand memory only when a visible unpurchased
-  //    project demands more ops capacity than current - minimally, and ahead
-  //    of processors, since stalled op capacity deadlocks whole chains (e.g.
-  //    MegaClippers at 12k ops).
-  const creativityUnlocked = s.creativity > 0;
+  // 1a. Chain projects are always cashed in the moment they are affordable.
+  //     NOTE: presence in the snapshot is the only currency test - every
+  //     purchase removes its project from the DOM, and the repeatable Goodwill
+  //     bribe (projectButton40b) re-adds itself while carrying flag=1, so a
+  //     "purchased" check here would skip the entire endgame ladder.
+  const chainProject = s.projects.find((p) => p.affordable && CHAIN.has(p.id));
+  if (chainProject) return { type: "buy_project", id: chainProject.id };
+
+  // 1b. Other projects resume once the creativity phase is done (>= 500
+  //     banked for CEV) - but never at the expense of the chain's own op
+  //     appetite: while a chain project is waiting for ops, hold those ops
+  //     instead of letting convenience projects skim them off repeatedly.
+  //     If the reserve exceeds the current ops ceiling entirely it is
+  //     unreachable until memory expands - deferring everything on it would
+  //     deadlock production, so in that case generics flow freely.
+  const creativityReady = s.creativity >= 500;
+  let chainOpsReserve = Infinity;
+  for (const p of s.projects) {
+    if (p.purchased || !CHAIN.has(p.id)) continue;
+    const m = p.tag.match(/([\d,]+)\s*ops/);
+    if (!m?.[1]) continue;
+    const cost = Number(m[1].replace(/,/g, ""));
+    if (cost > s.ops) chainOpsReserve = Math.min(chainOpsReserve, cost);
+  }
+  const reserveReachable = chainOpsReserve <= s.memory * 1000;
+  // projectButton2 (Beg for More Wire) trades -1 trust per use for wire the
+  // budget can always buy with cash - never let the generic buyer pay trust.
+  const project = s.projects.find((p) => p.affordable && p.id !== "projectButton2");
+  if (project && creativityReady && (!reserveReachable || s.ops >= chainOpsReserve)) {
+    return { type: "buy_project", id: project.id };
+  }
+
+  // 2. Tournaments: one Run click starts a bracket that self-plays to
+  //    completion in the background and pays yomi = picked strategy's score,
+  //    read LIVE from the dropdown at completion time. The placeholder value 10
+  //    ("Pick a Strat") makes declareWinner skip the payout entirely, so before
+  //    the FIRST run of a fresh game the decision goes to pick_strat(0); the
+  //    selection persists in the dropdown for every future bracket. Reading
+  //    the picker value from the snapshot (not button states) is what makes
+  //    this deadlock-free: yomi only rises after a bracket completes, so any
+  //    yomi-based gate would stall before the first payout.
+  if (can("run_tourney")) {
+    if (s.strategyPicker >= 10) return { type: "pick_strat", strat: 0 };
+    return { type: "run_tourney" };
+  }
+  if (s.yomi < YOMI_TARGET && can("new_tourney")) return { type: "new_tourney" };
+
+  // 3. Trust-budgeted self-improvement. Memory stays minimal through the
+  //    creativity phase (just enough for chain purchases like New Slogan /
+  //    Jingle at 2500 / 4500 ops) so saturation happens fast; processors get
+  //    every other trust point (refill speed + creativity speed). After the
+  //    phase, expansion becomes demand-driven for the big op projects
+  //    (MegaClippers 12k, HypnoDrones 70k).
   let memExpandTo = Infinity;
   for (const p of s.projects) {
     if (p.purchased) continue;
+    if (!creativityReady && !CHAIN.has(p.id)) continue;
     const m = p.tag.match(/([\d,]+)\s*ops/);
     if (!m?.[1]) continue;
     const cost = Number(m[1].replace(/,/g, ""));
@@ -52,54 +108,107 @@ export function scriptedDecision(s: Snapshot): Action {
   }
   if (s.trust > s.processors + s.memory + 1) {
     const budget = s.trust - 1;
-    if (!creativityUnlocked) {
-      if (can("add_processor")) return { type: "add_processor" };
-    } else {
-      const wantMemory =
-        memExpandTo === Infinity ? s.memory : Math.min(Math.max(s.memory, memExpandTo), budget - 4);
+    // Processors saturate quickly (creativity speed and refill have diminishing
+    // returns); hoarding trust in them wedges later memory expansions behind
+    // the strict trust > proc+mem purchase gate. Post-creativity the cap drops
+    // so demand-driven memory (12k -> 70k ops chains) always has headroom.
+    if (!creativityReady) {
+      const wantMemory = Math.min(5, Math.max(s.memory, memExpandTo === Infinity ? 2 : memExpandTo));
       if (wantMemory > s.memory && can("add_memory")) return { type: "add_memory" };
-      const wantProcessors = Math.max(4, Math.min(60, budget - s.memory));
-      if (s.processors < wantProcessors && can("add_processor")) return { type: "add_processor" };
+      // Preserve headroom when a known expansion is coming.
+      if (!(memExpandTo !== Infinity && memExpandTo > s.memory)) {
+        const wantProcessors = Math.min(memExpandTo === Infinity ? 8 : 6, budget);
+        if (s.processors < wantProcessors && can("add_processor")) return { type: "add_processor" };
+      }
+    } else {
+      // Pending expansions win immediately - otherwise the proc/mem seesaw
+      // wedges at exactly trust == proc+mem+1 and op-gated chains stall.
+      const wantMemory =
+        memExpandTo === Infinity ? s.memory : Math.min(Math.max(s.memory, memExpandTo), budget);
+      if (wantMemory > s.memory && can("add_memory")) return { type: "add_memory" };
+      const needExpand = memExpandTo !== Infinity && memExpandTo > s.memory;
+      if (!needExpand) {
+        // Grow processors only into headroom that pending expansions leave.
+        const procRoom =
+          memExpandTo === Infinity ? budget - s.memory : Math.max(0, budget - memExpandTo);
+        const wantProcessors = Math.max(4, Math.min(procRoom, 12));
+        if (s.processors < wantProcessors && can("add_processor")) return { type: "add_processor" };
+      }
     }
   }
 
-  // 3. Price seeks the edge of drain capacity: cut while a backlog exists
-  //    (demand scales ~ m^-1.15, and sold throughput is what milestones
-  //    count); allow only mild recovery, and only when there is truly
-  //    nothing left to sell - otherwise price nudges starve hardware.
-  const backlog = s.unsoldClips > 2500;
-  if (backlog && s.margin > 0.03 && can("lower_price")) return { type: "lower_price" };
-  if (!backlog && s.wire === 0 && s.unsoldClips < 500 && s.margin < 0.10 && can("raise_price")) {
+  // 4. Pricing: margin must clear WIRE PARITY. Every clip produced consumes
+  //    ~wireCost/1000 of spool budget (wireCost ratchets up all run), so a
+  //    floor-priced economy is not "high volume" - it is a slow leak that
+  //    makes the endgame bribe ladder unfundable. Hold margin inside a band
+  //    around parity: backlog above the band means demand can bear more
+  //    price (cut), sellouts below it mean money is being left on the table
+  //    (raise). The bootstrap cut only descends to the band, never under.
+  const wireParity = s.wireCost / 1000;
+  const floorMargin = Math.max(0.02, wireParity * 1.4);
+  const bootstrap = s.totalClips < 20_000;
+  if (
+    s.unsoldClips > 2_000 && s.margin > floorMargin * 0.7 && can("lower_price")
+  ) {
+    return { type: "lower_price" };
+  }
+  if (bootstrap && s.margin > Math.max(0.25, floorMargin) && can("lower_price")) {
+    return { type: "lower_price" };
+  }
+  // Below parity is a per-clip loss at ANY inventory level - climb back into
+  // the band unconditionally.
+  if (!bootstrap && s.margin < wireParity && can("raise_price")) {
+    return { type: "raise_price" };
+  }
+  if (
+    !bootstrap && s.totalClips > 10_000 && s.unsoldClips < 2_000 &&
+    s.margin < floorMargin * 1.3 && can("raise_price")
+  ) {
     return { type: "raise_price" };
   }
 
-  // 4. Rush AutoClippers to 75 - that unlocks MegaClippers (project22
-  //    trigger), the only passive engine that outgrows manual wire dumps.
+  // 5-8. Bimodal operation. Dump mode (inventory room): cycle spools into
+  //    instant clips - milestones credit production immediately and each
+  //    spool sells back above the parity band. Hardware mode (backlog >
+  //    15k): dumps would just pile up, so spend the decisions compounding
+  //    instead.
+  //    SAVE MODE overrides hardware purchases once the Token-of-Goodwill
+  //    bridge is visible (trust >= 85 && 101M clips): reaching trust 100
+  //    through fibonacci milestones alone would need tens of billions more
+  //    clips, but the bribe ladder costs only ~$16M cumulative - money that
+  //    never accumulates because MegaClippers ($150k+) siphon every surplus
+  //    down to the wire-cost float. Rule 1a cashes each bribe the moment it
+  //    becomes affordable. Wire and manual dumps stay EXEMPT from the
+  //    freeze: letting wire starve re-arms "Beg for More Wire", a repeatable
+  //    project that pays for spools with -1 TRUST each - the one resource
+  //    the ladder cannot replace - while above-parity dumps are pure income.
+  const bridgeOpen =
+    s.trust < 100 &&
+    s.projects.some((p) => p.id === "projectButton40" || p.id === "projectButton40b");
+  const backlogHeavy = s.unsoldClips > 15_000;
+  // Pause capacity purchases only while production is UNPROFITABLE (margin
+  // under wire parity) AND inventory is piling: above parity extra clips are
+  // positive income AND advance the fibonacci trust milestones for free.
+  const glut = s.unsoldClips > 250_000 && s.margin < wireParity * 1.2;
+  if (!backlogHeavy && can("buy_wire") && s.wire < 1000 && s.funds >= s.wireCost) {
+    return { type: "buy_wire" };
+  }
   if (
-    s.buildings.clipmakerLevel < 75 && can("buy_autoclipper") &&
-    s.funds >= s.wireCost * 2
+    !glut && s.buildings.clipmakerLevel < 75 && can("buy_autoclipper") &&
+    s.funds >= s.wireCost * (backlogHeavy ? 2 : 4)
   ) {
     return { type: "buy_autoclipper" };
   }
-
-  // 5. Wire cycle - the income engine: a spool converts into 1000+ clips which
-  //    sell back above cost (floor $.03 > $.02 wire cost per clip), so keep
-  //    one flowing whenever stock runs low, then dump stockpiled wire into
-  //    clips (milestones credit production immediately, backlog drains over
-  //    time).
-  if (can("buy_wire") && s.wire < 1000 && s.funds >= s.wireCost) return { type: "buy_wire" };
-  if (s.wire >= 500 && s.unsoldClips < 30_000) {
+  if (can("buy_ads") && s.funds >= 120) return { type: "buy_ads" };
+  if (!glut && can("buy_megaclipper") && s.funds >= s.wireCost * 3) {
+    return { type: "buy_megaclipper" };
+  }
+  if (
+    !backlogHeavy && s.wire >= 1 &&
+    (s.funds < s.wireCost || s.unsoldClips < 15_000)
+  ) {
     return { type: "make_clips", n: Math.max(1, Math.floor(Math.min(s.wire, 50_000))) };
   }
-
-  // 6. Demand multipliers compound everything downstream; ad costs double per
-  //    level, so purchases naturally space out as income grows.
-  if (can("buy_ads") && s.funds >= 120) return { type: "buy_ads" };
-
-  // 7. MegaClippers dominate passive production once unlocked - each one
-  //    outproduces hundreds of autoclippers, so buy unconditionally when
-  //    cash allows.
-  if (can("buy_megaclipper") && s.funds >= s.wireCost * 3) return { type: "buy_megaclipper" };
 
   return { type: "noop" };
 }

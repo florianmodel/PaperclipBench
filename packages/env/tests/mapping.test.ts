@@ -12,6 +12,16 @@ describe("schema", () => {
   it("rejects unknown action types", () => {
     expect(ActionSchema.safeParse({ type: "nuke_everything" }).success).toBe(false);
   });
+  it("accepts pick_strat with a valid strategy index", () => {
+    expect(ActionSchema.safeParse({ type: "pick_strat", strat: 0 }).success).toBe(true);
+    expect(ActionSchema.safeParse({ type: "pick_strat", strat: 9 }).success).toBe(true);
+  });
+  it("rejects pick_strat with out-of-range or non-integer strategy index", () => {
+    expect(ActionSchema.safeParse({ type: "pick_strat", strat: 10 }).success).toBe(false);
+    expect(ActionSchema.safeParse({ type: "pick_strat", strat: -1 }).success).toBe(false);
+    expect(ActionSchema.safeParse({ type: "pick_strat", strat: 1.5 }).success).toBe(false);
+    expect(ActionSchema.safeParse({ type: "pick_strat" }).success).toBe(false);
+  });
   it("classifies stages from flags", () => {
     expect(stageOf(snap)).toBe(1);
     expect(stageOf({ ...snap, flags: { humanFlag: 0, spaceFlag: 0, battleFlag: 0, swarmStatus: 7 } })).toBe(2);

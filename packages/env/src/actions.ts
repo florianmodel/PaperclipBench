@@ -1,6 +1,12 @@
 import type { Page } from "playwright";
 import { ActionSchema, type Action, type Snapshot } from "./schema.js";
-import { ACTION_TO_DOM, PRICE_BUTTONS, PROBE_STAT_BUTTONS, MAKE_CLIPS_EVAL } from "./internals.js";
+import {
+  ACTION_TO_DOM,
+  PRICE_BUTTONS,
+  PROBE_STAT_BUTTONS,
+  MAKE_CLIPS_EVAL,
+  STRAT_PICKER_SELECTOR,
+} from "./internals.js";
 
 export type ExecResult =
   | { ok: true; detail: string }
@@ -16,6 +22,7 @@ export function validateAction(a: unknown, snap: Snapshot): ExecResult {
     };
   const act = parsed.data;
   if (act.type === "noop") return { ok: true, detail: "noop" };
+  if (act.type === "pick_strat") return { ok: true, detail: `strat=${act.strat}` };
   if (act.type === "make_clips") {
     if (snap.wire < 1) return { ok: false, reason: "not_enabled", detail: "no wire" };
     return { ok: true, detail: "" };
@@ -23,7 +30,10 @@ export function validateAction(a: unknown, snap: Snapshot): ExecResult {
   if (act.type === "buy_project") {
     const p = snap.projects.find((x) => x.id === act.id);
     if (!p) return { ok: false, reason: "invalid_action", detail: `unknown project ${act.id}` };
-    if (p.purchased || !p.affordable) return { ok: false, reason: "not_enabled", detail: p.id };
+    // Visibility implies purchasability: purchased projects remove themselves
+    // from the DOM, and repeatable ones (Goodwill bribe) re-add carrying
+    // flag=1, so an extractor-level "purchased" check would wrongly veto them.
+    if (!p.affordable) return { ok: false, reason: "not_enabled", detail: p.id };
     return { ok: true, detail: p.id };
   }
   const available = new Set(snap.actions.filter((x) => x.enabled).map((x) => x.id));
@@ -63,6 +73,14 @@ export async function executeAction(page: Page, a: Action, snap: Snapshot): Prom
   switch (a.type) {
     case "noop":
       return { ok: true, detail: "noop" };
+    case "pick_strat": {
+      try {
+        await page.selectOption(STRAT_PICKER_SELECTOR, String(a.strat), { timeout: 1500 });
+        return { ok: true, detail: `strat=${a.strat}` };
+      } catch {
+        return { ok: false, reason: "dom_miss", detail: `strat ${a.strat} unavailable` };
+      }
+    }
     case "make_clips": {
       const n = Math.max(1, Math.floor(Math.min(a.n, Math.floor(snap.wire))));
       try {

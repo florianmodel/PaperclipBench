@@ -10,7 +10,7 @@ const GAME_READY = existsSync(path.resolve(import.meta.dirname, "../game/index2.
 describe.runIf(GAME_READY)("scripted bot integration", () => {
   it(
     "drives the real game from stage 1 to stage 2 under acceleration",
-    { timeout: 900_000 },
+    { timeout: 7_200_000 },
     async () => {
       const env = await PaperclipEnv.create({ headless: true, tickFactor: 30 });
       try {
@@ -20,7 +20,13 @@ describe.runIf(GAME_READY)("scripted bot integration", () => {
         let lastKey = "";
         let lastProgressTick = 0;
         let last: Snapshot | null = null;
-        while (!reachedStage2 && decisions < 600) {
+        // Decision budget sized against measured dynamics: even under true
+        // 30x acceleration the stage-1 -> stage-2 arc (creativity accrual,
+        // ops banking for the 20k-70k op projects, then the fib-milestone /
+        // Goodwill-bribe grind from trust ~85 to 100 at billions of clips)
+        // needs thousands of mostly-waiting decisions; run-to-run variance
+        // is ~2x, so the cap and timeout are sized for the slow tail.
+        while (!reachedStage2 && decisions < 100000) {
           const s = await env.snapshot();
           reachedStage2 = s.flags.humanFlag === 0;
           if (reachedStage2) break;
@@ -43,7 +49,18 @@ describe.runIf(GAME_READY)("scripted bot integration", () => {
             })}`);
           }
           last = s;
-          await new Promise((r) => setTimeout(r, 250));
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        if (!reachedStage2 && last) {
+          console.log("gate-exit state:", JSON.stringify({
+            decisions, ticks: last.ticks, trust: last.trust, yomi: Math.round(last.yomi),
+            funds: Math.round(last.funds), clips: last.totalClips, unsold: last.unsoldClips,
+            ops: Math.round(last.ops), memory: last.memory, processors: last.processors,
+            creativity: Math.round(last.creativity), margin: last.margin,
+            acLevel: last.buildings.clipmakerLevel, mgLevel: last.buildings.megaClipperLevel,
+            bought: last.projects.filter((p) => p.purchased).length,
+            affordableVisible: last.projects.filter((p) => p.affordable).map((p) => p.id).slice(0, 10),
+          }));
         }
         expect(reachedStage2).toBe(true);
         expect(decisions).toBeGreaterThan(3);

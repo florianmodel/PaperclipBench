@@ -53,6 +53,8 @@ export async function extractSnapshot(page: Page): Promise<Snapshot> {
     const totalMatter = n("totalMatter");
     const foundMatter = n("foundMatter");
     const ptuRaw = g.probeUsedTrust;
+    const pickerEl = document.getElementById("stratPicker") as HTMLSelectElement | null;
+    const strategyPicker = pickerEl ? Number(pickerEl.value) : -1;
     const snap = {
       schemaVersion: 1 as const,
       ticks: n("ticks"),
@@ -73,6 +75,7 @@ export async function extractSnapshot(page: Page): Promise<Snapshot> {
       maxTrust: n("maxTrust"),
       yomi: n("yomi"),
       honor: n("honor"),
+      strategyPicker,
       flags: {
         humanFlag: flag01("humanFlag"),
         spaceFlag: n("spaceFlag"),

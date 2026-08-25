@@ -8,6 +8,8 @@ const map = (id: string, fn: string): DomMapping => ({ fn, selector: btn(fn), sa
 
 export const MAKE_CLIPS_EVAL = "clipClick";
 
+export const STRAT_PICKER_SELECTOR = "#stratPicker";
+
 export const ACTION_TO_DOM: Record<string, DomMapping> = {
   buy_wire: map("buy_wire", "buyWire"),
   toggle_wirebuyer: map("toggle_wirebuyer", "toggleWireBuyer"),
