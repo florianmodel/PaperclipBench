@@ -6,29 +6,32 @@ const env = await PaperclipEnv.create({ headless: true, tickFactor: 30 });
 await env.newRun();
 const t0 = Date.now();
 let decisions = 0;
+const counts: Record<string, number> = {};
 for (; decisions < Number(process.env.MAXD ?? 4000); decisions++) {
   const s = await env.snapshot();
   if (s.flags.humanFlag === 0) {
-    console.log(`STAGE2 REACHED at decision ${decisions} (${((Date.now() - t0) / 60000).toFixed(1)} min)`);
+    console.log(`STAGE2 REACHED at d${decisions}`);
     break;
   }
-  const res = await env.execute(scriptedDecision(s), s);
-  if (!res.ok && decisions % 50 === 0) console.log(`d${decisions} invalid: ${res.reason} ${res.detail.slice(0, 40)}`);
-  if (decisions % 100 === 0) {
+  const act = scriptedDecision(s);
+  const key = act.type === "buy_project" ? `buy:${act.id}` : act.type;
+  counts[key] = (counts[key] ?? 0) + 1;
+  await env.execute(act, s);
+  if (decisions % 150 === 0) {
+    const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6)
+      .map(([k, v]) => `${k}:${v}`).join(" ");
     console.log(JSON.stringify({
       d: decisions, min: +((Date.now() - t0) / 60000).toFixed(1),
-      stage: stageOf(s), trust: s.trust, yomi: Math.round(s.yomi), cre: Math.round(s.creativity),
-      ops: Math.round(s.ops), mem: s.memory, proc: s.processors,
-      funds: Math.round(s.funds), port: Math.round(s.portTotal), bribe: s.bribeTier,
-      clips: +s.totalClips.toExponential(2), unsold: Math.round(s.unsoldClips),
-      margin: +s.margin.toFixed(3), wire: Math.round(s.wire),
-      ac: s.buildings.clipmakerLevel, mega: s.buildings.megaClipperLevel,
-      picker: s.strategyPicker, auto: s.autoTourneyStatus,
+      trust: s.trust, cre: Math.round(s.creativity), ops: Math.round(s.ops),
+      funds: Math.round(s.funds), margin: +s.margin.toFixed(2), wireCost: +s.wireCost.toFixed(2),
+      clips: +s.totalClips.toExponential(2), unsold: +s.unsoldClips.toExponential(2),
+      ac: s.buildings.clipmakerLevel, mg: s.buildings.megaClipperLevel,
       bought: s.projects.filter((p) => p.purchased).length,
-      afford: s.projects.filter((p) => p.affordable).map((p) => p.id).slice(-4),
+      visible: s.projects.filter((p) => !p.purchased).slice(-3).map((p) => `${p.id}${p.affordable ? "!" : ""}`),
+      top,
     }));
+    for (const k of Object.keys(counts)) delete counts[k];
   }
-  await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 30));
 }
-if (decisions >= 4000) console.log("BUDGET EXHAUSTED without stage 2");
 await env.close();

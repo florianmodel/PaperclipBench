@@ -112,8 +112,14 @@ export async function executeAction(page: Page, a: Action, snap: Snapshot): Prom
     case "raise_price":
     case "lower_price": {
       const sel = a.type === "raise_price" ? PRICE_BUTTONS.raise : PRICE_BUTTONS.lower;
-      return (await clickFirst(page, sel))
-        ? { ok: true, detail: a.type }
+      const clicks = a.n ?? 1;
+      let okClicks = 0;
+      for (let i = 0; i < clicks; i++) {
+        if (await clickFirst(page, sel)) okClicks++;
+        else break;
+      }
+      return okClicks > 0
+        ? { ok: true, detail: `${a.type}x${okClicks}` }
         : { ok: false, reason: "dom_miss", detail: a.type };
     }
     case "raise_probe_stat":

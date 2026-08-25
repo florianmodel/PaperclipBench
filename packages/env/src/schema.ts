@@ -58,8 +58,8 @@ const ProbeStatSchema = z.enum(PROBE_STATS);
 
 export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("make_clips"), n: z.number().int().min(1) }),
-  z.object({ type: z.literal("raise_price") }),
-  z.object({ type: z.literal("lower_price") }),
+  z.object({ type: z.literal("raise_price"), n: z.number().int().min(1).max(500).optional() }),
+  z.object({ type: z.literal("lower_price"), n: z.number().int().min(1).max(500).optional() }),
   z.object({ type: z.literal("buy_wire") }),
   z.object({ type: z.literal("toggle_wirebuyer") }),
   z.object({ type: z.literal("buy_autoclipper") }),

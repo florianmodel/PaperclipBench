@@ -84,32 +84,35 @@ export function scriptedDecision(s: Snapshot): Action {
     s.projects.some((p) => p.id === "projectButton40" || p.id === "projectButton40b");
   const backlogHeavy = s.unsoldClips > 15_000;
 
-  // 1c. Investment engine: all-in deposit / all-in withdrawal rhythm. Cash
-  //     parked in stocks compounds at accelerated tick rates and is what
-  //     makes the Goodwill ladder ($0.5M -> $1M -> $2M -> ...) fundable at
-  //     all - raw income tops out near a few thousand dollars per decision.
+  // 1c. Investment engine: all-in buttons force an asymmetric rhythm -
+  //     park only TRUE idle surplus (fat float, healthy production), and
+  //     withdraw ONLY for a purpose (a dollar-priced project or bribe tier
+  //     the portfolio can fund). Any "refill" withdrawal rule here would
+  //     oscillate against the deposit rule every other decision: the pair
+  //     of all-in operations round-trips the same cash while compounding
+  //     never happens and half the decision budget burns.
   const canDeposit = can("invest_deposit");
   const canWithdraw = can("invest_withdraw");
-  if (canDeposit || canWithdraw) {
-    const operatingFloat = Math.max(s.wireCost * 12, 250);
-    // A dollar-priced need (the ladder) is pending and the portfolio can
-    // cover the shortfall: pull everything back into funds so rule 1a can
-    // cash the tier on the next decision.
-    if (
-      canWithdraw && bridgeOpen &&
-      s.bribeTier > s.funds &&
-      s.portTotal >= s.bribeTier - s.funds
-    ) {
+  if (canDeposit && s.funds > Math.max(s.wireCost * 120, 4000) && s.wire > 500 && !backlogHeavy) {
+    return { type: "invest_deposit" };
+  }
+  if (canWithdraw) {
+    const dollarGap = ((): number => {
+      for (const p of s.projects) {
+        if (p.purchased || p.affordable) continue;
+        const m = p.tag.match(/\$([\d,]+)/);
+        if (!m?.[1]) continue;
+        const price = Number(m[1].replace(/,/g, ""));
+        const shortfall = price - s.funds;
+        if (shortfall > 0 && s.portTotal >= shortfall) return shortfall;
+      }
+      return 0;
+    })();
+    const bribeShortfall =
+      bridgeOpen && s.bribeTier > s.funds ? s.bribeTier - s.funds : 0;
+    const purpose = Math.max(dollarGap, bribeShortfall);
+    if (purpose > 0 && s.portTotal >= purpose) {
       return { type: "invest_withdraw" };
-    }
-    // Operating refill when the markets are holding the spare cash.
-    if (canWithdraw && s.funds < s.wireCost * 2 && s.portTotal > operatingFloat * 4) {
-      return { type: "invest_withdraw" };
-    }
-    // Park everything above the operating float while sales are healthy -
-    // thin wire or heavy backlog means the float may still be needed soon.
-    if (canDeposit && s.funds > operatingFloat && s.wire > 500 && !backlogHeavy) {
-      return { type: "invest_deposit" };
     }
   }
 
@@ -202,33 +205,35 @@ export function scriptedDecision(s: Snapshot): Action {
   //    ~wireCost/1000 of spool budget (wireCost ratchets up all run), so a
   //    floor-priced economy is not "high volume" - it is a slow leak that
   //    makes the endgame bribe ladder unfundable. Hold margin inside a band
-  //    around parity: backlog above the band means demand can bear more
-  //    price (cut), sellouts below it mean money is being left on the table
-  //    (raise). The bootstrap cut only descends to the band, never under.
+  //    around parity. Price clicks step a FIXED $0.01 while the band itself
+  //    scales with wireCost, so corrections are issued in scaled CLICK
+  //    COUNTS - one-decision-per-cent can never recover a $10 overshoot.
   const wireParity = s.wireCost / 1000;
   const floorMargin = Math.max(0.02, wireParity * 1.4);
-  const bootstrap = s.totalClips < 20_000;
-  // Inventory-pressure cuts stop AT the band: each click steps 0.01, so
-  // requiring margin-0.01 >= floor prevents overshooting into per-clip
-  // losses that starve wire cycling (the poverty deadlock).
-  if (
-    s.unsoldClips > 2_000 && s.margin - 0.01 >= floorMargin && can("lower_price")
-  ) {
-    return { type: "lower_price" };
+  const topMargin = Math.max(0.25, floorMargin * 1.3);
+  const clicksTo = (target: number): { type: "raise_price" | "lower_price"; n: number } | null => {
+    const delta = target - s.margin;
+    if (Math.abs(delta) < 0.005) return null;
+    const n = Math.min(500, Math.max(1, Math.ceil(Math.abs(delta) / 0.01)));
+    return { type: delta > 0 ? "raise_price" : "lower_price", n };
+  };
+  const backlogPressure = s.unsoldClips > 2_000;
+  const sellout = s.unsoldClips < 2_000 && s.totalClips > 10_000;
+  if (backlogPressure && s.margin > floorMargin) {
+    const fix = clicksTo(floorMargin * 1.1);
+    if (fix && can(fix.type)) return fix;
   }
-  if (bootstrap && s.margin > Math.max(0.25, floorMargin) && can("lower_price")) {
-    return { type: "lower_price" };
+  if (s.margin < floorMargin) {
+    const fix = clicksTo(floorMargin);
+    if (fix && can(fix.type)) return fix;
   }
-  // Below parity is a per-clip loss at ANY inventory level - climb back
-  // unconditionally (no bootstrap gate: a sunk economy cannot bootstrap).
-  if (s.margin < floorMargin && can("raise_price")) {
-    return { type: "raise_price" };
+  if (!backlogPressure && s.totalClips > 10_000 && s.margin > topMargin) {
+    const fix = clicksTo(topMargin);
+    if (fix && can(fix.type)) return fix;
   }
-  if (
-    !bootstrap && s.totalClips > 10_000 && s.unsoldClips < 2_000 &&
-    s.margin < floorMargin * 1.3 && can("raise_price")
-  ) {
-    return { type: "raise_price" };
+  if (sellout && s.margin < topMargin) {
+    const fix = clicksTo(topMargin);
+    if (fix && can(fix.type)) return fix;
   }
 
   // 5-8. Bimodal operation. Dump mode (inventory room): cycle spools into
