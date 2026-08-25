@@ -92,7 +92,7 @@ export function scriptedDecision(s: Snapshot): Action {
   //     so early investing starves wire cycling outright.
   const canDeposit = can("invest_deposit") && bridgeOpen;
   const canWithdraw = can("invest_withdraw");
-  if (canDeposit && s.funds > Math.max(s.wireCost * 120, 4000) && s.wire > 500 && !backlogHeavy) {
+  if (canDeposit && s.funds > Math.max(s.wireCost * 60, 2500) && s.wire > 500) {
     return { type: "invest_deposit" };
   }
   if (canWithdraw) {
@@ -166,7 +166,8 @@ export function scriptedDecision(s: Snapshot): Action {
       memExpandTo = Math.min(memExpandTo, Math.ceil(cost / 1000));
     }
   }
-  if (s.trust > s.processors + s.memory + 1) {
+  // Trust is the win condition: past 92, stop converting it into hardware.
+  if (s.trust < 92 && s.trust > s.processors + s.memory + 1) {
     const budget = s.trust - 1;
     // Processors saturate quickly (creativity speed and refill have diminishing
     // returns); hoarding trust in them wedges later memory expansions behind
@@ -250,9 +251,13 @@ export function scriptedDecision(s: Snapshot): Action {
   // collapses and the whole economy freezes. Past the threshold only
   // emergency top-ups remain; income shifts to inventory sold at band
   // prices plus portfolio compounding.
+  // Backlog note: dumps and wire purchases stay live under heavy backlog -
+  // the scaled pricing band already throttles demand-side damage, while a
+  // frozen production line freezes BOTH passive income and the fib-milestone
+  // clip counter (the two engines of the final trust climb).
   const wireCostSane = s.wireCost <= 300;
   if (
-    !backlogHeavy && can("buy_wire") && s.wire < 1000 &&
+    can("buy_wire") && s.wire < 1000 &&
     ((wireCostSane && s.funds >= s.wireCost) || (s.wire < 50 && s.funds >= s.wireCost * 3))
   ) {
     return { type: "buy_wire" };
@@ -268,8 +273,8 @@ export function scriptedDecision(s: Snapshot): Action {
     return { type: "buy_megaclipper" };
   }
   if (
-    !backlogHeavy && s.wire >= 1 &&
-    (s.funds < s.wireCost || s.unsoldClips < 15_000)
+    s.wire >= 1 &&
+    (s.margin >= floorMargin || s.funds < s.wireCost || s.unsoldClips < 15_000)
   ) {
     return { type: "make_clips", n: Math.max(1, Math.floor(Math.min(s.wire, 50_000))) };
   }
