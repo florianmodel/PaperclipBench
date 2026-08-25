@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { PaperclipEnv } from "../src/driver.js";
-import { stageOf, type Snapshot } from "../src/schema.js";
-import { scriptedDecision } from "../../runner/src/bots/scripted.js";
+import { PaperclipEnv } from "@pb/env";
+import { stageOf, type Snapshot } from "@pb/env";
+import { scriptedDecision } from "../src/bots/scripted.js";
 
-const GAME_READY = existsSync(path.resolve(import.meta.dirname, "../game/index2.html"));
+const GAME_READY = existsSync(path.resolve(import.meta.dirname, "../../env/game/index2.html"));
 
 describe.runIf(GAME_READY)("scripted bot integration", () => {
   it(

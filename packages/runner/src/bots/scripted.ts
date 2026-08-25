@@ -122,11 +122,33 @@ export function scriptedDecision(s: Snapshot): Action {
   //    the picker value from the snapshot (not button states) is what makes
   //    this deadlock-free: yomi only rises after a bracket completes, so any
   //    yomi-based gate would stall before the first payout.
-  if (can("run_tourney")) {
-    if (s.strategyPicker >= 10) return { type: "pick_strat", strat: 0 };
-    return { type: "run_tourney" };
+  if ((can("run_tourney") || can("new_tourney")) && s.strategyPicker >= 10) {
+    return { type: "pick_strat", strat: 0 };
   }
-  if (s.yomi < YOMI_TARGET && can("new_tourney")) return { type: "new_tourney" };
+  // Honest per-bracket payouts make manual clicking too slow to reach the
+  // yomi target in budget: hand farming to the main-loop auto-tourneer
+  // (ops-funded, decision-free). NOTE autoTourneyStatus is a TOGGLE POSITION
+  // that starts at 1 while its loop stays inert until AutoTourney unlocks
+  // (trust >= 90): "live" therefore means status===1 AND the loop's flags
+  // actually firing - once unlocked it farms without decisions; when the
+  // yomi target is met we flip it off so brackets stop skimming ops.
+  const tourneyLive = s.autoTourneyStatus === 1;
+  if ((can("run_tourney") || can("new_tourney") || can("toggle_auto_tourney")) &&
+      s.strategyPicker >= 10) {
+    return { type: "pick_strat", strat: 0 };
+  }
+  if (can("toggle_auto_tourney")) {
+    if (!tourneyLive && creativityReady && s.yomi < YOMI_TARGET) {
+      return { type: "toggle_auto_tourney" };
+    }
+    if (tourneyLive && s.yomi >= YOMI_TARGET) {
+      return { type: "toggle_auto_tourney" };
+    }
+  }
+  if (!tourneyLive && s.yomi < YOMI_TARGET) {
+    if (can("run_tourney")) return { type: "run_tourney" };
+    if (can("new_tourney")) return { type: "new_tourney" };
+  }
 
   // 3. Trust-budgeted self-improvement. Memory stays minimal through the
   //    creativity phase (just enough for chain purchases like New Slogan /
@@ -186,17 +208,20 @@ export function scriptedDecision(s: Snapshot): Action {
   const wireParity = s.wireCost / 1000;
   const floorMargin = Math.max(0.02, wireParity * 1.4);
   const bootstrap = s.totalClips < 20_000;
+  // Inventory-pressure cuts stop AT the band: each click steps 0.01, so
+  // requiring margin-0.01 >= floor prevents overshooting into per-clip
+  // losses that starve wire cycling (the poverty deadlock).
   if (
-    s.unsoldClips > 2_000 && s.margin > floorMargin * 0.7 && can("lower_price")
+    s.unsoldClips > 2_000 && s.margin - 0.01 >= floorMargin && can("lower_price")
   ) {
     return { type: "lower_price" };
   }
   if (bootstrap && s.margin > Math.max(0.25, floorMargin) && can("lower_price")) {
     return { type: "lower_price" };
   }
-  // Below parity is a per-clip loss at ANY inventory level - climb back into
-  // the band unconditionally.
-  if (!bootstrap && s.margin < wireParity && can("raise_price")) {
+  // Below parity is a per-clip loss at ANY inventory level - climb back
+  // unconditionally (no bootstrap gate: a sunk economy cannot bootstrap).
+  if (s.margin < floorMargin && can("raise_price")) {
     return { type: "raise_price" };
   }
   if (

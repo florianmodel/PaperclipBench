@@ -55,8 +55,6 @@ export async function extractSnapshot(page: Page): Promise<Snapshot> {
     const ptuRaw = g.probeUsedTrust;
     const pickerEl = document.getElementById("stratPicker") as HTMLSelectElement | null;
     const strategyPicker = pickerEl ? Number(pickerEl.value) : -1;
-    probed.add("portTotal");
-    probed.add("bribe");
     const snap = {
       schemaVersion: 1 as const,
       ticks: n("ticks"),
@@ -78,6 +76,7 @@ export async function extractSnapshot(page: Page): Promise<Snapshot> {
       yomi: n("yomi"),
       honor: n("honor"),
       strategyPicker,
+      autoTourneyStatus: n("autoTourneyStatus"),
       portTotal: n("portTotal"),
       bribeTier: n("bribe"),
       flags: {

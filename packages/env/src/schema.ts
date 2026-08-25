@@ -31,6 +31,8 @@ export const SnapshotSchema = z.object({
   // Numeric value of #stratPicker: 10 = "Pick a Strat" placeholder (never
   // chosen), 0..9 = a strategy slot is selected, -1 = element absent.
   strategyPicker: num,
+  // 1 when the auto-tournament loop (main-loop driven, ops-funded) is on.
+  autoTourneyStatus: num,
   // Investment engine: total portfolio value (bankroll + stock positions)
   // and the current Goodwill bribe tier price in dollars.
   portTotal: num,
@@ -79,6 +81,7 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("increase_probe_trust") }),
   z.object({ type: z.literal("new_tourney") }),
   z.object({ type: z.literal("run_tourney") }),
+  z.object({ type: z.literal("toggle_auto_tourney") }),
   z.object({ type: z.literal("invest_deposit") }),
   z.object({ type: z.literal("invest_withdraw") }),
   z.object({ type: z.literal("pick_strat"), strat: z.number().int().min(0).max(9) }),
