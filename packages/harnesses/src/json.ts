@@ -57,7 +57,7 @@ export class JsonHarness implements Harness {
     try {
       obj = JSON.parse(m[0]);
     } catch {
-      return { ok: false, error: "no valid JSON object could be parsed from reply" };
+      return { ok: false, error: "no JSON object could be parsed from reply" };
     }
     const r = ActionSchema.safeParse(obj);
     return r.success

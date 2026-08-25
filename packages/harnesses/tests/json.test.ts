@@ -61,6 +61,6 @@ describe("json harness parse", () => {
   it("reports malformed JSON braces as unparseable", () => {
     const r = h.parse("{make clips now}");
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/no valid JSON/);
+    if (!r.ok) expect(r.error).toMatch(/no JSON/);
   });
 });
