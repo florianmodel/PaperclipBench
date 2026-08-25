@@ -84,14 +84,13 @@ export function scriptedDecision(s: Snapshot): Action {
     s.projects.some((p) => p.id === "projectButton40" || p.id === "projectButton40b");
   const backlogHeavy = s.unsoldClips > 15_000;
 
-  // 1c. Investment engine: all-in buttons force an asymmetric rhythm -
-  //     park only TRUE idle surplus (fat float, healthy production), and
-  //     withdraw ONLY for a purpose (a dollar-priced project or bribe tier
-  //     the portfolio can fund). Any "refill" withdrawal rule here would
-  //     oscillate against the deposit rule every other decision: the pair
-  //     of all-in operations round-trips the same cash while compounding
-  //     never happens and half the decision budget burns.
-  const canDeposit = can("invest_deposit");
+  // 1c. Investment engine exists for ONE purpose: compounding the bribe
+  //     ladder (~$16M cumulative) once the Token-of-Goodwill bridge opens.
+  //     Before that, every spare dollar belongs in hardware and wire -
+  //     clip volume drives fibonacci trust, which is the other half of the
+  //     path to trust 100. Deposits are all-in and leave zero liquid funds,
+  //     so early investing starves wire cycling outright.
+  const canDeposit = can("invest_deposit") && bridgeOpen;
   const canWithdraw = can("invest_withdraw");
   if (canDeposit && s.funds > Math.max(s.wireCost * 120, 4000) && s.wire > 500 && !backlogHeavy) {
     return { type: "invest_deposit" };
@@ -128,27 +127,24 @@ export function scriptedDecision(s: Snapshot): Action {
   if ((can("run_tourney") || can("new_tourney")) && s.strategyPicker >= 10) {
     return { type: "pick_strat", strat: 0 };
   }
-  // Honest per-bracket payouts make manual clicking too slow to reach the
-  // yomi target in budget: hand farming to the main-loop auto-tourneer
-  // (ops-funded, decision-free). NOTE autoTourneyStatus is a TOGGLE POSITION
-  // that starts at 1 while its loop stays inert until AutoTourney unlocks
-  // (trust >= 90): "live" therefore means status===1 AND the loop's flags
-  // actually firing - once unlocked it farms without decisions; when the
-  // yomi target is met we flip it off so brackets stop skimming ops.
-  const tourneyLive = s.autoTourneyStatus === 1;
-  if ((can("run_tourney") || can("new_tourney") || can("toggle_auto_tourney")) &&
-      s.strategyPicker >= 10) {
+  // Tournaments. autoTourneyStatus is a TOGGLE POSITION that boots at 1
+  // while the auto loop stays inert until the AutoTourney project unlocks
+  // (trust >= 90). Manual brackets are therefore the ONLY yomi source in
+  // the reachable window and must run whenever the panel exists - gating
+  // them on !status starves yomi to zero forever.
+  const tourneyVisible = can("run_tourney") || can("new_tourney");
+  if (tourneyVisible && s.strategyPicker >= 10) {
     return { type: "pick_strat", strat: 0 };
   }
   if (can("toggle_auto_tourney")) {
-    if (!tourneyLive && creativityReady && s.yomi < YOMI_TARGET) {
+    if (s.autoTourneyStatus === 1 && s.yomi >= YOMI_TARGET) {
       return { type: "toggle_auto_tourney" };
     }
-    if (tourneyLive && s.yomi >= YOMI_TARGET) {
+    if (s.autoTourneyStatus === 0 && s.yomi < YOMI_TARGET) {
       return { type: "toggle_auto_tourney" };
     }
   }
-  if (!tourneyLive && s.yomi < YOMI_TARGET) {
+  if (!can("toggle_auto_tourney") && s.yomi < YOMI_TARGET) {
     if (can("run_tourney")) return { type: "run_tourney" };
     if (can("new_tourney")) return { type: "new_tourney" };
   }
@@ -248,7 +244,17 @@ export function scriptedDecision(s: Snapshot): Action {
   //    -1 TRUST each - the one resource the ladder cannot replace - while
   //    above-parity dumps are pure income.
   const glut = s.unsoldClips > 250_000 && s.margin < wireParity * 1.2;
-  if (!backlogHeavy && can("buy_wire") && s.wire < 1000 && s.funds >= s.wireCost) {
+  // Wire-cost guard: every purchase ratchets wireCost +$0.05 permanently.
+  // Mega-scale production would otherwise spam thousands of purchases,
+  // dragging the parity band (and thus margin) into dollars where demand
+  // collapses and the whole economy freezes. Past the threshold only
+  // emergency top-ups remain; income shifts to inventory sold at band
+  // prices plus portfolio compounding.
+  const wireCostSane = s.wireCost <= 300;
+  if (
+    !backlogHeavy && can("buy_wire") && s.wire < 1000 &&
+    ((wireCostSane && s.funds >= s.wireCost) || (s.wire < 50 && s.funds >= s.wireCost * 3))
+  ) {
     return { type: "buy_wire" };
   }
   if (
