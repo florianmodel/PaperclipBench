@@ -44,6 +44,9 @@ importers:
 
   packages/harnesses:
     dependencies:
+      '@pb/agents':
+        specifier: workspace:*
+        version: link:../agents
       '@pb/env':
         specifier: workspace:*
         version: link:../env
