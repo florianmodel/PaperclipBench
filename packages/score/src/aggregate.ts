@@ -28,7 +28,14 @@ export async function mergeResults(resultsRoot: string, configVersion = "v1"): P
       /* incomplete run dirs are skipped */
     }
   }
-  runs.sort((a, b) => b.primaryScore - a.primaryScore);
+  // Ranking contract (spec §5.5): primaryScore desc, then cheaper token
+  // spend, then fewer game-ticks.
+  runs.sort(
+    (a, b) =>
+      b.primaryScore - a.primaryScore ||
+      a.tokens.prompt + a.tokens.completion - (b.tokens.prompt + b.tokens.completion) ||
+      a.ticksUsed - b.ticksUsed,
+  );
   const out: ResultsFile = { generatedAt: new Date().toISOString(), configVersion, runs };
   const dest = path.join(resultsRoot, "results.json");
   await writeFile(dest, JSON.stringify(out, null, 2));

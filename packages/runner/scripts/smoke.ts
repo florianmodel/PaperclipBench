@@ -1,7 +1,9 @@
 import { runEntry } from "../src/runner.js";
+import { loadEnvFile } from "../src/envfile.js";
 import { DEFAULT_MATRIX } from "@pb/env";
 import { mergeResults } from "@pb/score";
 
+loadEnvFile();
 const key = process.env.OPENROUTER_API_KEY;
 if (!key) {
   console.error("Set OPENROUTER_API_KEY (cp .env.example .env) to run the paid smoke test.");

@@ -75,7 +75,7 @@ Edit `MODEL_REGISTRY` in [`packages/agents/src/registry.ts`](packages/agents/src
 
 ## Data flow
 
-Each run writes to `results/runs/<run_id>/`: an event log (`<run_id>.jsonl`), `checkpoint.json` for resume, and `summary.json` when complete. Aggregation happens via `aggregate.mergeResults` — invoked automatically by the smoke script and bench CLI outputs — producing `results/results.json`, which is the website data contract (phase 2).
+Each run writes to `results/runs/<run_id>/`: an event log (`<run_id>.jsonl`), `checkpoint.json` for resume, and `summary.json` when complete. Aggregation happens via `aggregate.mergeResults` — invoked automatically by the smoke script (call it after bench sweeps too) — producing `results/results.json`, which is the website data contract (phase 2).
 
 ## Architecture map
 

@@ -18,7 +18,6 @@ export interface MatrixConfig {
   configVersion: string;
   entries: Array<{ model: string; harness: "json" | "narrated" | "tools"; seed: number }>;
   maxDecisions: number;
-  concurrency: number;
   env: EnvConfig;
   caps: CapsConfig;
 }
@@ -26,7 +25,6 @@ export const DEFAULT_MATRIX: MatrixConfig = {
   configVersion: "v1",
   entries: [],
   maxDecisions: 400,
-  concurrency: 2,
   env: DEFAULT_ENV,
   caps: DEFAULT_CAPS,
 };

@@ -1,4 +1,5 @@
 import { pathToFileURL } from "node:url";
+import { loadEnvFile } from "./envfile.js";
 import { DEFAULT_MATRIX, type MatrixConfig } from "@pb/env";
 import { runEntry, type RunResult } from "./runner.js";
 import { computeRunId } from "./runid.js";
@@ -43,6 +44,7 @@ function parseArgs(argv: string[]): CliArgs {
 }
 
 export async function main(argv: string[] = process.argv.slice(2)): Promise<void> {
+  loadEnvFile();
   const args = parseArgs(argv);
   const matrix: MatrixConfig = {
     ...DEFAULT_MATRIX,

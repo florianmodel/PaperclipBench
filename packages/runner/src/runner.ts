@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   PaperclipEnv,
@@ -117,11 +117,16 @@ export async function runEntry(
   try {
     const raw = await readFile(path.join(runDir, "summary.json"), "utf8");
     const prev = JSON.parse(raw) as Partial<RunResult>;
-    return {
-      runId,
-      status: typeof prev.status === "string" ? prev.status : "unknown",
-      primaryScore: typeof prev.primaryScore === "number" ? prev.primaryScore : 0,
-    };
+    // Crashed runs are retryable per spec §5.3/§6: drop their summary so the
+    // resume path (checkpoint restore) gets a clean shot.
+    if (prev.status !== "crashed") {
+      return {
+        runId,
+        status: typeof prev.status === "string" ? prev.status : "unknown",
+        primaryScore: typeof prev.primaryScore === "number" ? prev.primaryScore : 0,
+      };
+    }
+    await rm(path.join(runDir, "summary.json"), { force: true });
   } catch {
     // no completed summary for this entry - run (or resume) it
   }
