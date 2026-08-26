@@ -185,6 +185,10 @@ export async function runEntry(
       const provider = resolveProvider(
         entry.provider ?? model.provider,
       );
+      // Gateway variants (e.g. OpenCode Go vs Zen) may use a different base
+      // URL with the same wire format - <PROVIDER>_BASE_URL overrides it.
+      const envBaseUrl =
+        process.env[`${provider.id.toUpperCase()}_BASE_URL`];
       llm = {
         model,
         client: new OpenRouterClient({
@@ -192,7 +196,7 @@ export async function runEntry(
             opts.apiKey ??
             process.env[provider.apiKeyEnv] ??
             "",
-          baseUrl: provider.baseUrl,
+          baseUrl: envBaseUrl || provider.baseUrl,
         }),
       };
     }
