@@ -1,12 +1,98 @@
 # PaperclipBench
 
-Benchmark: how fast can an LLM agent beat Universal Paperclips?
+How fast can an LLM agent beat Universal Paperclips?
 
-Attribution: Universal Paperclips by Frank Lantz (Everybody House Games). This repo automates a privately-fetched copy for research; game code/assets are not redistributed.
+## What it measures
+
+A milestone-ladder composite score (0–1000 base points) plus a clip bonus:
+
+| Milestone | Points |
+| --- | --- |
+| `first_clip` | 5 |
+| `auto_1` | 15 |
+| `projects_open` | 30 |
+| `stage2_enter` | 100 |
+| `stage2_complete` | 150 |
+| `probe_launched` | 250 |
+| `space_25` | 100 |
+| `space_50` | 75 |
+| `space_75` | 75 |
+| `endgame` | 200 |
+
+- **Clip bonus**: `min(200, floor(40 · log10(1 + totalClips)))`.
+- **Tiebreakers**: equal primary scores rank by fewer tokens used, then fewer game ticks.
+- **Status outcomes**: `completed_endgame`, `completed_max`, `stuck`, `budget_exhausted`, `crashed`.
+
+## Benchmark conditions
+
+The fairness contract every run is held to:
+
+- **Vanilla game mirror, self-hosted.** A stock copy of Universal Paperclips is fetched once via `pnpm setup:game` and served locally by the harness; nothing in the game is modified for scoring.
+- **Tick-rate patch honoring `tickFactor`.** The game loop is patched so simulated ticks advance at a controlled rate: multi-fire timers get compensation and single-fire paths use one `setTimeout`, keeping game-time progression deterministic across machines.
+- **Identical action vocabulary & observation harnesses for all models.** Every model sees the same snapshots (`json` or `narrated`) and can take only the same whitelisted actions.
+- **Decision cadence + wakeups.** Decisions happen on a fixed tick cadence (default every 300 ticks), plus additive wakeup triggers (`new_project_visible`, `stage_change`, `wire_exhausted`).
+- **Per-run caps.** Default limits: 400 decisions, 400 LLM calls, 2M total tokens, $10 estimated spend.
+- **Scripted-bot gate as environment proof.** A deterministic scripted agent must clear the environment end-to-end before any model runs are trusted.
 
 ## Setup
 
 ```
-pnpm i && pnpm setup:game && pnpm -C packages/env exec playwright install chromium
+pnpm i
+pnpm setup:game
+pnpm -C packages/env exec playwright install chromium
 cp .env.example .env   # add OPENROUTER_API_KEY for paid runs
 ```
+
+## Usage
+
+Free pipeline check (no API key needed):
+
+```
+pnpm bench --agent=scripted --model=scripted --harness=narrated --max=150
+```
+
+Integration gate (~9 min, requires the fetched game):
+
+```
+pnpm vitest run packages/runner/tests/scripted-bot.test.ts
+```
+
+Paid smoke test (one short real-model run):
+
+```
+pnpm smoke openai/gpt-4o-mini narrated
+```
+
+Sweeps:
+
+```
+pnpm bench --model=<slug> --harness=json --seeds=1,2,3
+```
+
+## Adding models
+
+Edit `MODEL_REGISTRY` in [`packages/agents/src/registry.ts`](packages/agents/src/registry.ts) — add slug, context window, and per-million-token prices. Prices are estimates used only for budget caps; re-verify them at [openrouter.ai/models](https://openrouter.ai/models).
+
+## Data flow
+
+Each run writes to `results/runs/<run_id>/`: an event log (`<run_id>.jsonl`), `checkpoint.json` for resume, and `summary.json` when complete. Aggregation happens via `aggregate.mergeResults` — invoked automatically by the smoke script and bench CLI outputs — producing `results/results.json`, which is the website data contract (phase 2).
+
+## Architecture map
+
+| Package | Role |
+| --- | --- |
+| `packages/env` | Playwright-driven self-hosted game mirror, action vocabulary, snapshot extraction, tick patch |
+| `packages/harnesses` | Observation/decision formats: `json`, `narrated`, `tools` |
+| `packages/agents` | OpenRouter client, model registry, token/USD caps |
+| `packages/runner` | Run orchestration, event logs, checkpoints/resume, CLI, scripted bot |
+| `packages/score` | Milestone ladder, primary score, summarizer, results aggregation |
+
+## Attribution & license
+
+Universal Paperclips © Frank Lantz / Everybody House Games — <http://www.decisionproblem.com/paperclips/>. This repo automates a privately-fetched copy of the game for research purposes only; game code/assets are never committed or redistributed. All code in this repository is MIT licensed.
+
+## Known limitations
+
+- Text-only observation harnesses in v1; no vision.
+- With an honest-payout economy, full-game completion is rare without strong play — most runs will land mid-ladder under the default caps.
+- Registry prices are estimates; treat USD figures as approximate.

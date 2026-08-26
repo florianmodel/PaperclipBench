@@ -6,6 +6,7 @@
   "scripts": {
     "setup:game": "tsx packages/env/scripts/fetch-game.ts",
     "bench": "tsx packages/runner/src/cli.ts",
+    "smoke": "tsx packages/runner/scripts/smoke.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.base.json --noEmit"
   },
