@@ -124,16 +124,12 @@ export function scriptedDecision(s: Snapshot): Action {
   //    the picker value from the snapshot (not button states) is what makes
   //    this deadlock-free: yomi only rises after a bracket completes, so any
   //    yomi-based gate would stall before the first payout.
-  if ((can("run_tourney") || can("new_tourney")) && s.strategyPicker >= 10) {
-    return { type: "pick_strat", strat: 0 };
-  }
   // Tournaments. autoTourneyStatus is a TOGGLE POSITION that boots at 1
   // while the auto loop stays inert until the AutoTourney project unlocks
   // (trust >= 90). Manual brackets are therefore the ONLY yomi source in
   // the reachable window and must run whenever the panel exists - gating
   // them on !status starves yomi to zero forever.
-  const tourneyVisible = can("run_tourney") || can("new_tourney");
-  if (tourneyVisible && s.strategyPicker >= 10) {
+  if ((can("run_tourney") || can("new_tourney")) && s.strategyPicker >= 10) {
     return { type: "pick_strat", strat: 0 };
   }
   if (can("toggle_auto_tourney")) {

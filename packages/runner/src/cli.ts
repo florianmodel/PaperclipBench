@@ -1,5 +1,7 @@
+import { pathToFileURL } from "node:url";
 import { DEFAULT_MATRIX, type MatrixConfig } from "@pb/env";
-import { runEntry } from "./runner.js";
+import { runEntry, type RunResult } from "./runner.js";
+import { computeRunId } from "./runid.js";
 
 interface CliArgs {
   agent: "llm" | "scripted";
@@ -52,12 +54,19 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     })),
   };
   for (const entry of matrix.entries) {
-    const r = await runEntry(entry, matrix, args.results, {
-      agent: args.agent,
-      apiKey: process.env.OPENROUTER_API_KEY,
-    });
+    let r: RunResult;
+    try {
+      r = await runEntry(entry, matrix, args.results, {
+        agent: args.agent,
+        apiKey: process.env.OPENROUTER_API_KEY,
+      });
+    } catch (e) {
+      console.error(`entry failed: ${e instanceof Error ? e.message : String(e)}`);
+      console.log(`${computeRunId(entry, matrix.configVersion, "1")} crashed score=0`);
+      continue;
+    }
     console.log(`${r.runId} ${r.status} score=${r.primaryScore}`);
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await main();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main();
