@@ -19,18 +19,18 @@ export interface CompleteResult {
   usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
 }
 
-const API = "https://openrouter.ai/api/v1/chat/completions";
+const OPENROUTER_API = "https://openrouter.ai/api/v1/chat/completions";
 
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503]);
 
 export class OpenRouterClient {
   constructor(
-    private opts: { apiKey: string; baseBackoffMs?: number; fetchImpl?: typeof fetch },
+    private opts: { apiKey: string; baseBackoffMs?: number; fetchImpl?: typeof fetch; baseUrl?: string },
   ) {}
 
   private async post(body: unknown): Promise<Response> {
     const f = this.opts.fetchImpl ?? fetch;
-    return f(API, {
+    return f(this.opts.baseUrl ?? OPENROUTER_API, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${this.opts.apiKey}`,

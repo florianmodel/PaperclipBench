@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaperclipBench</title>
+<style>
+  :root { --ink:#1a1a1a; --dim:#6b6b6b; --line:#e4e4e4; --accent:#0f62fe; }
+  * { box-sizing:border-box; margin:0; }
+  body { font:15px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--ink); max-width:960px; margin:40px auto; padding:0 20px; background:#fdfdfc; }
+  h1 { font-size:22px; letter-spacing:-.5px; }
+  h1 span { color:var(--dim); font-weight:normal; }
+  header p, .muted { color:var(--dim); margin-top:6px; font-size:13px; }
+  table { width:100%; border-collapse:collapse; margin-top:24px; }
+  th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); border-bottom:2px solid var(--ink); padding:8px 10px; }
+  td { border-bottom:1px solid var(--line); padding:9px 10px; font-size:13px; }
+  tr:hover td { background:#f4f6f8; cursor:pointer; }
+  .score { font-weight:bold; }
+  .bar { height:10px; background:var(--accent); min-width:2px; display:inline-block; vertical-align:middle; }
+  dl { display:grid; grid-template-columns:max-content 1fr; gap:4px 18px; margin-top:14px; font-size:13px; }
+  dt { color:var(--dim); }
+  #detail { margin-top:26px; border:1px solid var(--line); padding:18px 20px; display:none; }
+  #detail h2 { font-size:15px; margin-bottom:4px; }
+  .status-completed_endgame, .status-endgame { color:#007d4b; }
+  .status-crashed, .status-stuck { color:#c0392b; }
+  footer { margin-top:40px; font-size:12px; color:var(--dim); }
+  footer a { color:inherit; }
+</style>
+</head>
+<body>
+<h1>PaperclipBench <span>— how fast can an LLM beat Universal Paperclips?</span></h1>
+<p class="muted" id="meta">loading results.json …</p>
+
+<table id="board">
+  <thead><tr>
+    <th>#</th><th>Model</th><th>Harness</th><th>Seed</th><th>Score</th><th></th><th>Status</th><th>Milestones</th><th>Tokens</th><th>~$</th>
+  </tr></thead>
+  <tbody></tbody>
+</table>
+
+<div id="detail"></div>
+
+<footer>
+  Conditions: vanilla game (local mirror), tick-accelerated, identical action space per harness ·
+  scoring = milestone ladder + log-clips bonus, tiebreak tokens → ticks ·
+  Universal Paperclips © Frank Lantz / Everybody House Games — this benchmark automates a privately-fetched copy for research.
+</footer>
+
+<script>
+const MILESTONE_LABELS = {
+  first_clip:"first clip", auto_1:"autoclipper", projects_open:"projects",
+  stage2_enter:"stage 2", stage2_complete:"earth done",
+  probe_launched:"probes", space_25:"25%", space_50:"50%", space_75:"75%", endgame:"endgame",
+};
+let RUNS = [];
+
+async function init() {
+  const res = await fetch("/results.json");
+  if (!res.ok) { document.getElementById("meta").textContent = "no results.json yet — run `pnpm bench` or `pnpm smoke` first."; return; }
+  const data = await res.json();
+  document.getElementById("meta").textContent =
+    `${data.runs.length} runs · generated ${new Date(data.generatedAt).toLocaleString()} · config ${data.configVersion}`;
+  RUNS = data.runs;
+  const max = Math.max(1, ...RUNS.map(r => r.primaryScore));
+  const tbody = document.querySelector("#board tbody");
+  RUNS.forEach((r, i) => {
+    const tr = document.createElement("tr");
+    tr.onclick = () => showDetail(i);
+    const ms = Object.keys(r.milestones || {}).length;
+    tr.innerHTML = `
+      <td>${i+1}</td>
+      <td>${esc(r.model)}</td><td>${esc(r.harness)}</td><td>${r.seed}</td>
+      <td class="score">${r.primaryScore}</td>
+      <td><span class="bar" style="width:${Math.round(100*r.primaryScore/max)}px"></span></td>
+      <td class="status-${esc(r.status)}">${esc(r.status)}</td>
+      <td>${ms}/10</td>
+      <td>${fmtK((r.tokens?.prompt||0)+(r.tokens?.completion||0))}</td>
+      <td>${(r.usdEstimate||0).toFixed(3)}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function showDetail(i) {
+  const r = RUNS[i];
+  const box = document.getElementById("detail");
+  const ms = Object.entries(r.milestones || {})
+    .sort((a,b) => a[1]-b[1])
+    .map(([id,t]) => `<dt>${MILESTONE_LABELS[id]||id}</dt><dd>@ tick ${t.toLocaleString()}</dd>`).join("");
+  box.style.display = "block";
+  box.innerHTML = `
+    <h2>#${i+1} ${esc(r.model)} · ${esc(r.harness)} · seed ${r.seed} — score ${r.primaryScore}</h2>
+    <p class="muted">run ${esc(r.runId)} · status ${esc(r.status)} · agent ${esc(r.agent)}</p>
+    <dl>
+      <dt>milestone points</dt><dd>${r.milestonePoints} / 1000</dd>
+      <dt>total clips</dt><dd>${(r.totalClips||0).toExponential(3)}</dd>
+      <dt>ticks used</dt><dd>${(r.ticksUsed||0).toLocaleString()}</dd>
+      <dt>llm calls</dt><dd>${r.llmCalls||0}</dd>
+      <dt>tokens (p/c)</dt><dd>${fmtK(r.tokens?.prompt||0)} / ${fmtK(r.tokens?.completion||0)}</dd>
+      <dt>est. cost</dt><dd>$${(r.usdEstimate||0).toFixed(4)}</dd>
+    </dl>
+    ${ms ? `<p class="muted" style="margin-top:14px">milestones reached:</p><dl>${ms}</dl>` : ""}`;
+}
+
+function esc(s){ return String(s??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function fmtK(n){ return n>=1e6 ? (n/1e6).toFixed(1)+"M" : n>=1e3 ? (n/1e3).toFixed(1)+"k" : String(n); }
+
+init();
+</script>
+</body>
+</html>

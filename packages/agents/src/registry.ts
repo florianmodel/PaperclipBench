@@ -36,6 +36,30 @@ export const MODEL_REGISTRY: Record<string, ModelInfo> = {
     usdPerMTokIn: 0.14,
     usdPerMTokOut: 0.28,
   },
+  // Free (`:free`) slugs cost $0 but are rate-limited by OpenRouter
+  // (20 req/min; 50 req/day, or 1,000/day once $10 in credits has ever been
+  // purchased) - use small --max budgets with them.
+  "openrouter/free": {
+    slug: "openrouter/free",
+    label: "Free auto-router",
+    ctxTokens: 200_000,
+    usdPerMTokIn: 0,
+    usdPerMTokOut: 0,
+  },
+  "z-ai/glm-5.2:free": {
+    slug: "z-ai/glm-5.2:free",
+    label: "GLM 5.2 (free)",
+    ctxTokens: 256_000,
+    usdPerMTokIn: 0,
+    usdPerMTokOut: 0,
+  },
+  "nvidia/nemotron-3-super-120b-a12b:free": {
+    slug: "nvidia/nemotron-3-super-120b-a12b:free",
+    label: "Nemotron 3 Super (free)",
+    ctxTokens: 262_144,
+    usdPerMTokIn: 0,
+    usdPerMTokOut: 0,
+  },
 };
 
 export function getModel(slug: string): ModelInfo {

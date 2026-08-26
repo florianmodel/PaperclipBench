@@ -2,14 +2,17 @@
   "name": "paperclipbench",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "setup:game": "tsx packages/env/scripts/fetch-game.ts",
     "bench": "tsx packages/runner/src/cli.ts",
     "smoke": "tsx packages/runner/scripts/smoke.ts",
     "test": "vitest run --exclude '**/scripted-bot.test.ts'",
     "test:e2e": "vitest run packages/runner/tests/scripted-bot.test.ts",
-    "typecheck": "tsc -p tsconfig.base.json --noEmit"
+    "typecheck": "tsc -p tsconfig.base.json --noEmit",
+    "web": "tsx apps/web/serve.ts"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",

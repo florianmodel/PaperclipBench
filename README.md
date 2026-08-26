@@ -87,6 +87,24 @@ Each run writes to `results/runs/<run_id>/`: an event log (`<run_id>.jsonl`), `c
 | `packages/runner` | Run orchestration, event logs, checkpoints/resume, CLI, scripted bot |
 | `packages/score` | Milestone ladder, primary score, summarizer, results aggregation |
 
+## Results viewer
+
+```bash
+pnpm web        # serves apps/web + results/ at http://127.0.0.1:4173
+```
+
+`results/results.json` is the single data artifact (leaderboard rows sorted by score, then tokens, then ticks). The page is dependency-free static HTML - deployable to any static host alongside a committed results.json.
+
+### Cheap / free models
+
+Free (`:free`) OpenRouter slugs are registered with $0 pricing (`openrouter/free`, `z-ai/glm-5.2:free`, `nvidia/nemotron-3-super-120b-a12b:free`). They are rate-limited (20 req/min; 50 req/day, or 1,000/day after a one-time $10 credit purchase) - use small budgets:
+
+```bash
+pnpm bench --model=openrouter/free --harness=narrated --max=40
+```
+
+Any other OpenAI-compatible gateway works via the client's `baseUrl` option.
+
 ## Attribution & license
 
 Universal Paperclips © Frank Lantz / Everybody House Games — <http://www.decisionproblem.com/paperclips/>. This repo automates a privately-fetched copy of the game for research purposes only; game code/assets are never committed or redistributed. All code in this repository is MIT licensed.
