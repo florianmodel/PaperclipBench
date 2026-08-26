@@ -14,8 +14,10 @@ import {
   CapsAccountant,
   getModel,
   OpenRouterClient,
+  resolveProvider,
   type ChatMessage,
   type CompleteResult,
+  type ModelInfo,
 } from "@pb/agents";
 import { detectMilestones, summarizeLines, type EndReason } from "@pb/score";
 import { scriptedDecision } from "./bots/scripted.js";
@@ -25,6 +27,7 @@ import { snapshotStateKey, StuckDetector } from "./earlystop.js";
 
 export interface Entry {
   model: string;
+  provider?: "openrouter" | "opencode";
   harness: "json" | "narrated" | "tools";
   seed: number;
 }
@@ -176,15 +179,23 @@ export async function runEntry(
 
     const harness = getHarness(entry.harness);
     const caps = new CapsAccountant(cfg.caps);
-    const llm =
-      opts.agent === "llm"
-        ? {
-            model: getModel(entry.model),
-            client: new OpenRouterClient({
-              apiKey: opts.apiKey ?? process.env.OPENROUTER_API_KEY ?? "",
-            }),
-          }
-        : null;
+    let llm: { model: ModelInfo; client: OpenRouterClient } | null = null;
+    if (opts.agent === "llm") {
+      const model = getModel(entry.model);
+      const provider = resolveProvider(
+        entry.provider ?? model.provider,
+      );
+      llm = {
+        model,
+        client: new OpenRouterClient({
+          apiKey:
+            opts.apiKey ??
+            process.env[provider.apiKeyEnv] ??
+            "",
+          baseUrl: provider.baseUrl,
+        }),
+      };
+    }
     const buffer = new ConversationBuffer(harness.systemPrompt());
     const stuck = new StuckDetector(30);
     let prevSnap: Snapshot | null = null;

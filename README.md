@@ -36,11 +36,14 @@ The fairness contract every run is held to:
 
 ## Setup
 
+Requires Node >= 22. pnpm is enabled through Node's bundled corepack (no global install needed):
+
 ```
+corepack enable pnpm        # or: npm i -g pnpm, or use bun as the package manager
 pnpm i
 pnpm setup:game
 pnpm -C packages/env exec playwright install chromium
-cp .env.example .env   # add OPENROUTER_API_KEY for paid runs
+cp .env.example .env        # add OPENROUTER_API_KEY and/or OPENCODE_API_KEY for paid runs
 ```
 
 ## Usage
@@ -61,17 +64,40 @@ Paid smoke test (one short real-model run):
 
 ```
 pnpm smoke openai/gpt-4o-mini narrated
+pnpm smoke opencode/glm-5.2 narrated          # via OpenCode Zen instead
 ```
 
 Sweeps:
 
 ```
 pnpm bench --model=<slug> --harness=json --seeds=1,2,3
+pnpm bench --model=opencode/kimi-k2.6 --provider=opencode --harness=json
 ```
+
+## Providers
+
+Two OpenAI-compatible gateways are supported; pick with `--provider`:
+
+| Provider | Key env var | Key source | Notes |
+|---|---|---|---|
+| `openrouter` | `OPENROUTER_API_KEY` | [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) | 400+ models; free `:free` slugs rate-limited |
+| `opencode` | `OPENCODE_API_KEY` | [opencode.ai/auth](https://opencode.ai/auth) | Zen curated gateway; per-request credits; some models free |
+
+Registry entries carry their provider (`provider: "openrouter" | "opencode"`); an explicit `--provider` overrides. Zen cost figures read $0 because Zen bills per request via credits.
+
+## Choosing a harness
+
+`--harness` selects how the same game state is shown to the model — it is a first-class sweep dimension, so every `{model × harness × seed}` combination is its own tracked run:
+
+- `narrated` — prose rendering resembling the game UI + JSON reply protocol (default; friendliest to weaker models)
+- `json` — compact raw JSON observation, strict single-object reply
+- `tools` — native OpenAI-style tool calling
+
+Comparing a model across harnesses measures interface sensitivity; comparing models within one harness is the headline ranking.
 
 ## Adding models
 
-Edit `MODEL_REGISTRY` in [`packages/agents/src/registry.ts`](packages/agents/src/registry.ts) — add slug, context window, and per-million-token prices. Prices are estimates used only for budget caps; re-verify them at [openrouter.ai/models](https://openrouter.ai/models).
+Edit `MODEL_REGISTRY` in [`packages/agents/src/registry.ts`](packages/agents/src/registry.ts) — add slug, provider, context window, and per-million-token prices. Prices are estimates used only for budget caps; re-verify them at [openrouter.ai/models](https://openrouter.ai/models) (Zen models bill per request via credits).
 
 ## Data flow
 

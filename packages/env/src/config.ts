@@ -16,7 +16,13 @@ export interface CapsConfig { maxLlmCalls: number; maxTotalTokens: number; maxUs
 export const DEFAULT_CAPS: CapsConfig = { maxLlmCalls: 400, maxTotalTokens: 2_000_000, maxUsdEstimate: 10 };
 export interface MatrixConfig {
   configVersion: string;
-  entries: Array<{ model: string; harness: "json" | "narrated" | "tools"; seed: number }>;
+  entries: Array<{
+    model: string;
+    /** optional provider hint; registry default is openrouter */
+    provider?: "openrouter" | "opencode";
+    harness: "json" | "narrated" | "tools";
+    seed: number;
+  }>;
   maxDecisions: number;
   env: EnvConfig;
   caps: CapsConfig;

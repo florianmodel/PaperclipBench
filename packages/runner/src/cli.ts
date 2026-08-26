@@ -1,12 +1,14 @@
 import { pathToFileURL } from "node:url";
 import { loadEnvFile } from "./envfile.js";
 import { DEFAULT_MATRIX, type MatrixConfig } from "@pb/env";
+import { PROVIDERS, type ProviderId } from "@pb/agents";
 import { runEntry, type RunResult } from "./runner.js";
 import { computeRunId } from "./runid.js";
 
 interface CliArgs {
   agent: "llm" | "scripted";
   model: string;
+  provider?: ProviderId;
   harness: "json" | "narrated" | "tools";
   seeds: number[];
   max: number;
@@ -29,6 +31,8 @@ function parseArgs(argv: string[]): CliArgs {
     const value = m[2];
     if (key === "agent" && (value === "llm" || value === "scripted")) args.agent = value;
     else if (key === "model" && value !== "") args.model = value;
+    else if (key === "provider" && (value === "openrouter" || value === "opencode"))
+      args.provider = value;
     else if (key === "harness" && (value === "json" || value === "narrated" || value === "tools"))
       args.harness = value;
     else if (key === "seeds" && value !== "")
@@ -51,6 +55,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     maxDecisions: args.max,
     entries: args.seeds.map((seed) => ({
       model: args.agent === "scripted" ? "scripted" : args.model,
+      provider: args.agent === "scripted" ? undefined : args.provider,
       harness: args.harness,
       seed,
     })),
@@ -60,7 +65,9 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     try {
       r = await runEntry(entry, matrix, args.results, {
         agent: args.agent,
-        apiKey: process.env.OPENROUTER_API_KEY,
+        apiKey: entry.provider
+          ? process.env[PROVIDERS[entry.provider].apiKeyEnv]
+          : process.env.OPENROUTER_API_KEY,
       });
     } catch (e) {
       console.error(`entry failed: ${e instanceof Error ? e.message : String(e)}`);
