@@ -5,6 +5,7 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "setup:game": "tsx packages/env/scripts/fetch-game.ts",
+    "bench": "tsx packages/runner/src/cli.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.base.json --noEmit"
   },

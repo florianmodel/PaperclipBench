@@ -1,0 +1,295 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import {
+  PaperclipEnv,
+  stageOf,
+  type Action,
+  type EnvConfig,
+  type MatrixConfig,
+  type SaveDump,
+  type Snapshot,
+} from "@pb/env";
+import { ConversationBuffer, getHarness, type Harness, type ParseResult } from "@pb/harnesses";
+import {
+  CapsAccountant,
+  getModel,
+  OpenRouterClient,
+  type ChatMessage,
+  type CompleteResult,
+} from "@pb/agents";
+import { detectMilestones, summarizeLines, type EndReason } from "@pb/score";
+import { scriptedDecision } from "./bots/scripted.js";
+import { computeRunId } from "./runid.js";
+import { EventLog } from "./eventlog.js";
+import { snapshotStateKey, StuckDetector } from "./earlystop.js";
+
+export interface Entry {
+  model: string;
+  harness: "json" | "narrated" | "tools";
+  seed: number;
+}
+
+export interface RunOptions {
+  agent: "llm" | "scripted";
+  apiKey?: string;
+}
+
+export interface RunResult {
+  runId: string;
+  status: string;
+  primaryScore: number;
+}
+
+const REPAIR_LIMIT = 2;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function unpurchasedProjectIds(s: Snapshot): string[] {
+  return s.projects.filter((p) => !p.purchased).map((p) => p.id);
+}
+
+function firedWakeups(
+  prev: Snapshot,
+  curr: Snapshot,
+  enabled: EnvConfig["wakeupTriggers"],
+): string[] {
+  const out: string[] = [];
+  const before = new Set(unpurchasedProjectIds(prev));
+  const after = new Set(unpurchasedProjectIds(curr));
+  for (const t of enabled) {
+    if (t === "new_project_visible") {
+      const changed =
+        before.size !== after.size || [...after].some((id) => !before.has(id));
+      if (changed) out.push(t);
+    }
+    if (t === "stage_change" && stageOf(prev) !== stageOf(curr)) out.push(t);
+    if (t === "wire_exhausted" && prev.wire >= 1 && curr.wire < 1) out.push(t);
+  }
+  return out;
+}
+
+// OpenAI-style tool calls arrive as name+args pairs; the tools harness parses
+// exactly that envelope shape.
+function parseToolEnvelope(harness: Harness, res: CompleteResult): ParseResult {
+  const tc = res.toolCalls?.[0];
+  if (!tc) return { ok: false, error: "no tool call" };
+  return harness.parse(JSON.stringify({ name: tc.name, args: tc.args }));
+}
+
+export async function runEntry(
+  entry: Entry,
+  cfg: MatrixConfig,
+  resultsRoot: string,
+  opts: RunOptions,
+): Promise<RunResult> {
+  const runId = computeRunId(entry, cfg.configVersion, "1");
+  const runDir = path.join(resultsRoot, "runs", runId);
+
+  try {
+    const raw = await readFile(path.join(runDir, "summary.json"), "utf8");
+    const prev = JSON.parse(raw) as Partial<RunResult>;
+    return {
+      runId,
+      status: typeof prev.status === "string" ? prev.status : "unknown",
+      primaryScore: typeof prev.primaryScore === "number" ? prev.primaryScore : 0,
+    };
+  } catch {
+    // no completed summary for this entry - run (or resume) it
+  }
+
+  await mkdir(runDir, { recursive: true });
+  const log = new EventLog(runDir, runId);
+
+  const checkpointPath = path.join(runDir, "checkpoint.json");
+  let savedDump: SaveDump | null = null;
+  try {
+    const parsed: unknown = JSON.parse(await readFile(checkpointPath, "utf8"));
+    if (parsed !== null && typeof parsed === "object") savedDump = parsed as SaveDump;
+  } catch {
+    savedDump = null;
+  }
+  const resumed = savedDump !== null;
+
+  log.append({
+    t: "run_start",
+    tsWall: Date.now(),
+    meta: {
+      model: entry.model,
+      harness: entry.harness,
+      seed: entry.seed,
+      agent: opts.agent,
+      tickFactor: cfg.env.tickFactor,
+      configVersion: cfg.configVersion,
+      resumed,
+    },
+  });
+
+  let env: PaperclipEnv;
+  try {
+    env = await PaperclipEnv.create({ headless: cfg.env.headless, tickFactor: cfg.env.tickFactor });
+  } catch (e) {
+    log.append({ t: "error", message: `env create failed: ${e instanceof Error ? e.message : String(e)}` });
+    await log.flush();
+    throw e;
+  }
+
+  try {
+    if (savedDump) await env.restore(savedDump);
+    else await env.newRun();
+
+    const harness = getHarness(entry.harness);
+    const caps = new CapsAccountant(cfg.caps);
+    const llm =
+      opts.agent === "llm"
+        ? {
+            model: getModel(entry.model),
+            client: new OpenRouterClient({
+              apiKey: opts.apiKey ?? process.env.OPENROUTER_API_KEY ?? "",
+            }),
+          }
+        : null;
+    const buffer = new ConversationBuffer(harness.systemPrompt());
+    const stuck = new StuckDetector(30);
+    let prevSnap: Snapshot | null = null;
+    let seq = 0;
+    let endReason: EndReason | null = null;
+    let lastActTicks = 0;
+    let lastStage = -1;
+    const milestonesSeen = new Set<string>();
+
+    while (!endReason && seq < cfg.maxDecisions) {
+      const snap = await env.snapshot();
+      const first = prevSnap === null;
+
+      if (prevSnap) {
+        for (const id of detectMilestones(prevSnap, snap)) {
+          if (milestonesSeen.has(id)) continue;
+          milestonesSeen.add(id);
+          buffer.noteMilestone(id);
+          log.append({ t: "milestone", id, ticks: snap.ticks });
+        }
+      }
+      const stage = stageOf(snap);
+      if (stage !== lastStage) {
+        buffer.noteStage(stage);
+        lastStage = stage;
+      }
+
+      let trigger = "cadence";
+      if (llm) {
+        const wakeups = prevSnap ? firedWakeups(prevSnap, snap, cfg.env.wakeupTriggers) : [];
+        const dueToTicks = snap.ticks - lastActTicks >= cfg.env.cadenceTicks;
+        if (!first && !dueToTicks && wakeups.length === 0) {
+          log.append({ t: "obs", seq, ticks: snap.ticks, trigger: "wait" });
+          if (stuck.push(snapshotStateKey(snap))) {
+            endReason = "stuck";
+            log.append({ t: "stuck", ticks: snap.ticks });
+          }
+          prevSnap = snap;
+          await log.flush();
+          if (!endReason) await sleep(200);
+          continue;
+        }
+        if (wakeups.length > 0) trigger = "wakeup";
+      }
+
+      seq++;
+      lastActTicks = snap.ticks;
+      log.append({ t: "obs", seq, ticks: snap.ticks, trigger });
+
+      let action: Action;
+      let reply = "";
+      if (!llm) {
+        action = scriptedDecision(snap);
+      } else {
+        if (caps.exceeded()) {
+          endReason = "budget_exhausted";
+          log.append({
+            t: "budget_exhausted",
+            usage: { ...caps.used },
+          });
+          break;
+        }
+        const obs = harness.render(snap);
+        let parseError: string | null = null;
+        action = { type: "noop" };
+        for (let attempt = 0; attempt <= REPAIR_LIMIT; attempt++) {
+          const messages: ChatMessage[] = parseError
+            ? [
+                ...buffer.compose(obs),
+                {
+                  role: "user",
+                  content: `Your previous reply was invalid: ${parseError}. Reply again with exactly one valid action object.`,
+                },
+              ]
+            : buffer.compose(obs);
+          log.append({ t: "llm_req", seq, model: entry.model });
+          const res = await llm.client.complete({
+            model: entry.model,
+            messages,
+            tools: harness.tools?.(snap),
+          });
+          log.append({ t: "llm_resp", seq, usage: res.usage });
+          caps.recordUsage(llm.model, res.usage.prompt_tokens, res.usage.completion_tokens);
+          const parsed =
+            harness.id === "tools" ? parseToolEnvelope(harness, res) : harness.parse(res.content);
+          if (parsed.ok) {
+            action = parsed.action;
+            reply = res.content;
+            break;
+          }
+          parseError = parsed.error;
+        }
+        buffer.push(obs, reply);
+      }
+
+      const ex = await env.execute(action, snap);
+      log.append({ t: "action", seq, result: ex.ok ? "ok" : ex.reason, detail: ex.detail, action });
+
+      if (stuck.push(snapshotStateKey(snap)) && !first) {
+        endReason = "stuck";
+        log.append({ t: "stuck", ticks: snap.ticks });
+      }
+
+      if (stageOf(snap) === 3 && snap.exploredPct >= 99.999) endReason = "endgame";
+
+      if (seq % cfg.env.checkpointEveryDecisions === 0) {
+        await writeFile(checkpointPath, JSON.stringify(await env.checkpoint()));
+        log.append({ t: "checkpoint", ticks: snap.ticks });
+      }
+
+      await log.flush();
+      prevSnap = snap;
+      if (!endReason) await sleep(25);
+    }
+
+    if (!endReason) endReason = "max_decisions";
+    log.append({
+      t: "run_end",
+      reason: endReason,
+      ticks: prevSnap?.ticks ?? 0,
+      totals: {
+        decisions: seq,
+        totalClips: prevSnap?.totalClips ?? 0,
+        calls: caps.used.calls,
+        promptTokens: caps.used.promptTokens,
+        completionTokens: caps.used.completionTokens,
+        usdEstimate: caps.used.usdEstimate,
+      },
+    });
+    await log.flush();
+
+    const lines = await log.readAll();
+    const summary = summarizeLines(lines, {
+      runId,
+      model: entry.model,
+      harness: entry.harness,
+      seed: entry.seed,
+      agent: opts.agent,
+    });
+    await writeFile(path.join(runDir, "summary.json"), JSON.stringify(summary, null, 2));
+    return { runId, status: summary.status, primaryScore: summary.primaryScore };
+  } finally {
+    await env.close();
+  }
+}
