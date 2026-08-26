@@ -33,4 +33,11 @@ describe("computeRunId", () => {
   it("differs per schemaVersion", () => {
     expect(computeRunId(e, "v1", "1")).not.toBe(computeRunId(e, "v1", "2"));
   });
+  it("includes effective config with stable key ordering", () => {
+    const a = { maxDecisions: 2, env: { tickFactor: 20 }, caps: { maxLlmCalls: 3 }, gameRevision: "abc" };
+    const b = { gameRevision: "abc", caps: { maxLlmCalls: 3 }, env: { tickFactor: 20 }, maxDecisions: 2 };
+    expect(computeRunId(e, "v1", "1", a)).toBe(computeRunId(e, "v1", "1", b));
+    expect(computeRunId(e, "v1", "1", { ...a, maxDecisions: 3 })).not.toBe(computeRunId(e, "v1", "1", a));
+    expect(computeRunId(e, "v1", "1", { ...a, gameRevision: "def" })).not.toBe(computeRunId(e, "v1", "1", a));
+  });
 });

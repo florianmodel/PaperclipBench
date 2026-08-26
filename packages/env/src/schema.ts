@@ -49,6 +49,7 @@ export const SnapshotSchema = z.object({
     probeTrust: num, probeTrustUsed: num,
   }),
   exploredPct: num,
+  purchasedProjectCount: num.default(0),
   projects: z.array(ProjectObsSchema),
   actions: z.array(AvailableActionSchema),
 });

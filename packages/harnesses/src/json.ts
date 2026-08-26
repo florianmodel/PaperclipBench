@@ -32,7 +32,7 @@ export class JsonHarness implements Harness {
       projects: compactSnapshot(s),
       actions: [
         ...s.actions
-          .filter((a) => a.enabled)
+          .filter((a) => a.enabled && (a.id !== "pick_strat" || s.strategyPicker >= 0))
           .map((a) => {
             // Expand compound probe ids so listed types are directly usable.
             const m = a.id.match(/^(raise|lower)_probe_stat:(\w+)$/);

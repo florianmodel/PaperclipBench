@@ -135,3 +135,9 @@ export function getModel(slug: string): ModelInfo {
   if (!m) throw new Error(`unknown model ${slug}; add to registry`);
   return m;
 }
+
+export function resolveModelRoute(modelKey: string, providerHint?: ProviderId): { model: ModelInfo; provider: ProviderInfo } {
+  const model = getModel(modelKey);
+  const provider = resolveProvider(providerHint ?? model.provider);
+  return { model, provider };
+}

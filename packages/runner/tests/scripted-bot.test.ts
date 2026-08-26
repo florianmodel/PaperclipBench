@@ -1,13 +1,23 @@
 import { describe, it, expect } from "vitest";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { PaperclipEnv } from "@pb/env";
-import { stageOf, type Snapshot } from "@pb/env";
+import { DEFAULT_MATRIX, PaperclipEnv, stageOf, type Snapshot } from "@pb/env";
+import { runEntry } from "../src/runner.js";
 import { scriptedDecision } from "../src/bots/scripted.js";
 
 const GAME_READY = existsSync(path.resolve(import.meta.dirname, "../../env/game/index2.html"));
 
 describe.runIf(GAME_READY)("scripted bot integration", () => {
+  it("scores the final action snapshot", { timeout: 120_000 }, async () => {
+    const results = mkdtempSync(path.join(tmpdir(), "paperclip-run-"));
+    const cfg = { ...DEFAULT_MATRIX, maxDecisions: 1, checkpointEveryDecisions: 1, entries: [] };
+    const result = await runEntry({ model: "scripted", harness: "json", seed: 1 }, cfg, results, { agent: "scripted" });
+    const summary = JSON.parse(readFileSync(path.join(results, "runs", result.runId, "summary.json"), "utf8")) as { totalClips: number; primaryScore: number; milestones: Record<string, number> };
+    expect(summary.totalClips).toBeGreaterThan(0);
+    expect(summary.primaryScore).toBeGreaterThan(0);
+    expect(summary.milestones.first_clip).toBeTypeOf("number");
+  });
   it(
     "drives the real game from stage 1 to stage 2 under acceleration",
     { timeout: 7_200_000 },

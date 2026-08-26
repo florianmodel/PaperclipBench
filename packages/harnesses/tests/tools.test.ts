@@ -35,6 +35,20 @@ describe("tools harness tools()", () => {
     ) as { function?: { parameters?: { properties?: { id?: { enum?: string[] } } } } };
     expect(buy.function?.parameters?.properties?.id?.enum).toContain("projectBribe");
   });
+  it("only exposes enabled action and probe tools without duplicates", () => {
+    const s = { ...snap, actions: [
+      { id: "make_clips", label: "Make", enabled: true },
+      { id: "raise_probe_stat:speed", label: "Speed", enabled: true },
+      { id: "lower_probe_stat:nav", label: "Nav", enabled: false },
+    ], strategyPicker: 10 };
+    const names = h.tools(s).map((t) => (t as { function?: { name?: string } }).function?.name);
+    expect(names.filter((n) => n === "make_clips")).toHaveLength(1);
+    expect(names).toContain("raise_probe_speed");
+    expect(names).not.toContain("lower_probe_nav");
+    expect(names).toContain("pick_strat");
+    expect(h.tools({ ...s, actions: s.actions.map((a) => a.id === "make_clips" ? { ...a, enabled: false } : a) })
+      .map((t) => (t as { function?: { name?: string } }).function?.name)).not.toContain("make_clips");
+  });
   it("offers pick_strat whenever the picker element exists", () => {
     const names = (s: ReturnType<typeof snapFixture>) =>
       h.tools(s).map((t) => (t as { function?: { name?: string } }).function?.name);

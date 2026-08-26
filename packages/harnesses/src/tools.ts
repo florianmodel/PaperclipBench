@@ -15,13 +15,12 @@ export class ToolsHarness implements Harness {
     return `tick=${fmt(s.ticks)} totalClips=${fmt(s.totalClips)} unsold=${fmt(s.unsoldClips)} funds=${fmt(s.funds)} wire=${fmt(s.wire)} ops=${fmt(s.ops)} trust=${fmt(s.trust)}`;
   }
   tools(s: Snapshot): unknown[] {
-    const specs: unknown[] = [
-      fnSpec("make_clips", "Convert wire into paperclips.", {
+    const specs: unknown[] = [];
+    if (s.actions.some((a) => a.id === "make_clips" && a.enabled)) specs.push(fnSpec("make_clips", "Convert wire into paperclips.", {
         type: "object",
         properties: { n: { type: "integer", minimum: 1, description: "Number of clips to make" } },
         required: ["n"],
-      }),
-    ];
+      }));
     const seen = new Set<string>(["make_clips", "buy_project", "pick_strat"]);
     for (const a of s.actions) {
       if (!a.enabled || seen.has(a.id)) continue;
@@ -53,11 +52,11 @@ export class ToolsHarness implements Harness {
       );
     }
     for (const stat of PROBE_STATS) {
-      specs.push(fnSpec(`raise_probe_${stat}`, `Raise the ${stat} trust allocation of probes by 1.`, {
+      if (s.actions.some((a) => a.id === `raise_probe_stat:${stat}` && a.enabled)) specs.push(fnSpec(`raise_probe_${stat}`, `Raise the ${stat} trust allocation of probes by 1.`, {
         type: "object",
         properties: {},
       }));
-      specs.push(fnSpec(`lower_probe_${stat}`, `Lower the ${stat} trust allocation of probes by 1.`, {
+      if (s.actions.some((a) => a.id === `lower_probe_stat:${stat}` && a.enabled)) specs.push(fnSpec(`lower_probe_${stat}`, `Lower the ${stat} trust allocation of probes by 1.`, {
         type: "object",
         properties: {},
       }));

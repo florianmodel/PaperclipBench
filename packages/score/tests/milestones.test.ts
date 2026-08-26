@@ -49,6 +49,11 @@ describe("detectMilestones", () => {
     });
     expect(detectMilestones(prev, curr)).toContain("projects_open");
   });
+  it("projects_open uses durable purchase count when active list is empty", () => {
+    const prev = withOverrides({ purchasedProjectCount: 0, projects: [] });
+    const curr = withOverrides({ purchasedProjectCount: 1, projects: [] });
+    expect(detectMilestones(prev, curr)).toContain("projects_open");
+  });
 
   it("stage2_enter fires only on humanFlag flip 1 -> 0", () => {
     const before = snapFixture();

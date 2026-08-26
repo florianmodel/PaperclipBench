@@ -30,7 +30,7 @@ export class NarratedHarness implements Harness {
     for (const p of projects) {
       lines.push(`  - [${p.id}] "${p.title}" ${p.tag} ${p.affordable ? "AFFORDABLE" : "done"}`);
     }
-    const enabled = s.actions.filter((a) => a.enabled);
+    const enabled = s.actions.filter((a) => a.enabled && (a.id !== "pick_strat" || s.strategyPicker >= 0));
     lines.push(`Available actions:`);
     const probeSplit = /^(raise|lower)_probe_stat:(\w+)$/;
     for (const a of enabled) {

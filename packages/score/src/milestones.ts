@@ -19,7 +19,7 @@ export function detectMilestones(prev: Snapshot, curr: Snapshot): string[] {
   const crossed = (cond: (s: Snapshot) => boolean) => cond(curr) && !cond(prev);
   if (crossed((s) => s.totalClips >= 1)) out.push("first_clip");
   if (crossed((s) => s.buildings.clipmakerLevel >= 1)) out.push("auto_1");
-  if (crossed((s) => s.projects.some((p) => p.purchased))) out.push("projects_open");
+  if (crossed((s) => s.purchasedProjectCount > 0 || s.projects.some((p) => p.purchased))) out.push("projects_open");
   if (crossed((s) => s.flags.humanFlag === 0)) out.push("stage2_enter");
   if (
     crossed(

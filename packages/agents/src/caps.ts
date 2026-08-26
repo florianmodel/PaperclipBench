@@ -12,8 +12,9 @@ export class CapsAccountant {
   readonly limits: CapsConfig;
   used: UsageTotals = { calls: 0, promptTokens: 0, completionTokens: 0, usdEstimate: 0 };
 
-  constructor(limits: CapsConfig) {
+  constructor(limits: CapsConfig, initial?: Partial<UsageTotals>) {
     this.limits = limits;
+    this.used = { ...this.used, ...initial };
   }
 
   recordUsage(m: ModelInfo, promptTokens: number, completionTokens: number): void {

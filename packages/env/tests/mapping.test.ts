@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
+import vm from "node:vm";
 import { SnapshotSchema, ActionSchema, stageOf, type Snapshot } from "../src/schema.js";
-import { ACTION_TO_DOM, PROBE_STAT_BUTTONS, domToActionId } from "../src/internals.js";
+import { ACTION_TO_DOM, PROBE_STAT_BUTTONS, SAVE_KEYS, domToActionId } from "../src/internals.js";
+import { buildSeededRandomPatch, createSeededRandom } from "../src/random.js";
 import { snapFixture } from "./snapfixture.js";
 
 const snap: Snapshot = snapFixture;
@@ -36,6 +38,22 @@ describe("schema", () => {
   });
 });
 describe("internals mapping", () => {
+  it("covers all stage save slots and prestige", () => {
+    expect(SAVE_KEYS).toEqual(expect.arrayContaining(["savePrestige", "saveGame", "saveGame1", "saveGame2", "saveProjectsUses2", "saveStratsActive2"]));
+  });
+  it("seeded random is repeatable and seed-sensitive", () => {
+    const a = createSeededRandom(7); const b = createSeededRandom(7); const c = createSeededRandom(8);
+    expect([a(), a(), a()]).toEqual([b(), b(), b()]);
+    expect(a()).not.toBe(c());
+  });
+  it("browser random patch produces the same sequence as the tested generator", () => {
+    const math = Object.create(Math) as Math;
+    vm.runInNewContext(buildSeededRandomPatch(7), { Math: math });
+    const expected = createSeededRandom(7);
+    expect([math.random(), math.random(), math.random()]).toEqual([
+      expected(), expected(), expected(),
+    ]);
+  });
   it("maps every non-price action to a DOM mapping", () => {
     for (const a of [
       "buy_wire","toggle_wirebuyer","buy_autoclipper","buy_megaclipper","buy_ads",

@@ -7,9 +7,12 @@ import { extractSnapshot } from "./extractor.js";
 import { executeAction, type ExecResult } from "./actions.js";
 import { freshReset, dumpSave, restoreSave, type SaveDump } from "./lifecycle.js";
 import { DEFAULT_ENV, type EnvConfig } from "./config.js";
+import { GAME_REVISION } from "./internals.js";
+import { resolveGameIdentity } from "./fetch-game.js";
+import { buildSeededRandomPatch } from "./random.js";
 import type { Action, Snapshot } from "./schema.js";
 
-export interface DriverOptions extends Partial<EnvConfig> {}
+export interface DriverOptions extends Partial<EnvConfig> { seed?: number }
 
 const NAME_SHIM_INIT = "window.__name = window.__name || ((f) => f);";
 
@@ -31,12 +34,16 @@ export class PaperclipEnv {
     if (!existsSync(path.join(gameDir, "index2.html"))) {
       throw new Error("game mirror missing - run `pnpm setup:game` first");
     }
+    resolveGameIdentity(gameDir, GAME_REVISION);
     const site = await startStaticServer(gameDir);
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
     try {
       browser = await chromium.launch({ headless: cfg.headless });
       context = await browser.newContext();
+      if (cfg.seed !== undefined) {
+        await context.addInitScript({ content: buildSeededRandomPatch(cfg.seed) });
+      }
       // __name shim MUST come before the tick patch: it protects tsx-transpiled
       // evaluate callbacks; verified necessary under tsx, harmless elsewhere.
       await context.addInitScript(NAME_SHIM_INIT);

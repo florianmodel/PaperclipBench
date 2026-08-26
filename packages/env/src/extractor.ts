@@ -30,6 +30,7 @@ export async function extractSnapshot(page: Page): Promise<Snapshot> {
     };
     const flag01 = (k: string): number => (n(k) > 0 ? 1 : 0);
     probed.add("activeProjects");
+    probed.add("projects");
     probed.add("probeUsedTrust");
     const projects: Snapshot["projects"] = [];
     const prj = g.activeProjects as Array<{
@@ -49,6 +50,8 @@ export async function extractSnapshot(page: Page): Promise<Snapshot> {
         });
       }
     }
+    const all = g.projects as Array<{ flag?: unknown }> | undefined;
+    const purchasedProjectCount = Array.isArray(all) ? all.filter((p) => p.flag === 1).length : 0;
     const clipsTotal = n("clips");
     const totalMatter = n("totalMatter");
     const foundMatter = n("foundMatter");
@@ -112,6 +115,7 @@ export async function extractSnapshot(page: Page): Promise<Snapshot> {
         probeTrustUsed: typeof ptuRaw === "number" && Number.isFinite(ptuRaw) ? ptuRaw : 0,
       },
       exploredPct: totalMatter > 0 ? (100 * foundMatter) / totalMatter : 0,
+      purchasedProjectCount,
       projects,
     };
     const missingGlobals = Array.from(probed).filter((k) => typeof g[k] === "undefined");

@@ -1,5 +1,7 @@
 # PaperclipBench
 
+[![CI](https://github.com/florianmodel/PaperclipBench/actions/workflows/ci.yml/badge.svg)](https://github.com/florianmodel/PaperclipBench/actions/workflows/ci.yml)
+
 How fast can an LLM agent beat Universal Paperclips?
 
 ## What it measures
@@ -27,7 +29,7 @@ A milestone-ladder composite score (0–1000 base points) plus a clip bonus:
 
 The fairness contract every run is held to:
 
-- **Vanilla game mirror, self-hosted.** A stock copy of Universal Paperclips is fetched once via `pnpm setup:game` and served locally by the harness; nothing in the game is modified for scoring.
+- **Vanilla game mirror, self-hosted.** A stock copy of Universal Paperclips is fetched once via `pnpm setup:game` from an immutable upstream commit and served locally by the harness; the installed revision is recorded in `packages/env/game/REVISION`.
 - **Tick-rate patch honoring `tickFactor`.** The game loop is patched so simulated ticks advance at a controlled rate: multi-fire timers get compensation and single-fire paths use one `setTimeout`, keeping game-time progression deterministic across machines.
 - **Identical action vocabulary & observation harnesses for all models.** Every model sees the same snapshots (`json` or `narrated`) and can take only the same whitelisted actions.
 - **Decision cadence + wakeups.** Decisions happen on a fixed tick cadence (default every 300 ticks), plus additive wakeup triggers (`new_project_visible`, `stage_change`, `wire_exhausted`).

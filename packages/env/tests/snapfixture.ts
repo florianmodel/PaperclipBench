@@ -13,6 +13,7 @@ export const snapFixture: Snapshot = {
   buildings: { clipmakerLevel: 1, megaClipperLevel: 0, factoryLevel: 0, harvesterLevel: 0, wireDroneLevel: 0, farmLevel: 0, batteryLevel: 0 },
   probes: { count: 0, lostHazards: 0, lostDrift: 0, lostCombat: 0, speed: 1, nav: 1, rep: 1, haz: 1, fac: 1, harv: 1, wire: 1, combat: 1, probeTrust: 0, probeTrustUsed: 0 },
   exploredPct: 0,
+  purchasedProjectCount: 0,
   projects: [{ id: "projectButton1", title: "Improved AutoClippers", tag: "(750 ops)", affordable: false, purchased: false }],
   actions: [{ id: "make_clips", label: "Make Paperclip", enabled: true }],
 };

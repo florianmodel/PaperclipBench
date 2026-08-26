@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { loadEnvFile } from "./envfile.js";
-import { DEFAULT_MATRIX, type MatrixConfig } from "@pb/env";
-import { PROVIDERS, type ProviderId } from "@pb/agents";
+import { DEFAULT_MATRIX, GAME_REVISION, type MatrixConfig } from "@pb/env";
+import { PROVIDERS, getModel, type ProviderId } from "@pb/agents";
 import { runEntry, type RunResult } from "./runner.js";
 import { computeRunId } from "./runid.js";
 
@@ -13,6 +13,12 @@ interface CliArgs {
   seeds: number[];
   max: number;
   results: string;
+}
+
+export function apiKeyForEntry(entry: { model: string; provider?: ProviderId }, agent: "llm" | "scripted"): string | undefined {
+  if (agent === "scripted") return undefined;
+  const provider = entry.provider ?? getModel(entry.model).provider;
+  return process.env[PROVIDERS[provider].apiKeyEnv];
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -65,13 +71,11 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     try {
       r = await runEntry(entry, matrix, args.results, {
         agent: args.agent,
-        apiKey: entry.provider
-          ? process.env[PROVIDERS[entry.provider].apiKeyEnv]
-          : process.env.OPENROUTER_API_KEY,
+        apiKey: apiKeyForEntry(entry, args.agent),
       });
     } catch (e) {
       console.error(`entry failed: ${e instanceof Error ? e.message : String(e)}`);
-      console.log(`${computeRunId(entry, matrix.configVersion, "1")} crashed score=0`);
+      console.log(`${computeRunId(entry, matrix.configVersion, "1", { maxDecisions: matrix.maxDecisions, env: matrix.env, caps: matrix.caps, gameRevision: process.env.PAPERCLIP_GAME_REVISION ?? GAME_REVISION })} crashed score=0`);
       continue;
     }
     console.log(`${r.runId} ${r.status} score=${r.primaryScore}`);

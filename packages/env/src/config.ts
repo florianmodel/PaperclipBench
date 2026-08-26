@@ -1,4 +1,5 @@
 export interface EnvConfig {
+  seed?: number;
   tickFactor: number;
   cadenceTicks: number;
   wakeupTriggers: Array<"new_project_visible" | "stage_change" | "wire_exhausted">;

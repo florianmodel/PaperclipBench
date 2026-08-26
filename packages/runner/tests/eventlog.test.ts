@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { EventLog } from "../src/eventlog.js";
+import { carriedTotals } from "../src/runner.js";
 import type { RunEvent } from "@pb/score";
 
 describe("EventLog", () => {
@@ -62,5 +63,29 @@ describe("EventLog", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("carriedTotals", () => {
+  it("uses cumulative accounting from the latest valid run_end", () => {
+    const lines = [
+      JSON.stringify({
+        t: "run_end",
+        totals: { decisions: 2, calls: 3, promptTokens: 4, completionTokens: 5, usdEstimate: 0.1 },
+      }),
+      "not json",
+      JSON.stringify({
+        t: "run_end",
+        totals: { decisions: 7, calls: 8, promptTokens: 9, completionTokens: 10, usdEstimate: 0.25 },
+      }),
+    ];
+
+    expect(carriedTotals(lines)).toEqual({
+      decisions: 7,
+      calls: 8,
+      promptTokens: 9,
+      completionTokens: 10,
+      usdEstimate: 0.25,
+    });
   });
 });

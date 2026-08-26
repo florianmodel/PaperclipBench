@@ -7,6 +7,9 @@ const btn = (fn: string): string => `button[onclick^="${fn}("]`;
 const map = (id: string, fn: string): DomMapping => ({ fn, selector: btn(fn), sampleAction: { type: id } });
 
 export const MAKE_CLIPS_EVAL = "clipClick";
+// Upstream game revision installed by setup:game. Keep this in the execution
+// identity so a refreshed mirror cannot reuse old results.
+export const GAME_REVISION = "d1e9177d02f7460363ebc7d28fe133228db18ed5";
 
 export const STRAT_PICKER_SELECTOR = "#stratPicker";
 
@@ -69,4 +72,7 @@ export function domToActionId(onclickAttr: string): string {
 
 export const SAVE_KEYS = [
   "saveGame", "saveProjectsUses", "saveProjectsFlags", "saveProjectsActive", "saveStratsActive",
+  "savePrestige",
+  "saveGame1", "saveProjectsUses1", "saveProjectsFlags1", "saveProjectsActive1", "saveStratsActive1",
+  "saveGame2", "saveProjectsUses2", "saveProjectsFlags2", "saveProjectsActive2", "saveStratsActive2",
 ];

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { OpenRouterClient } from "../src/openrouter.js";
 import { CapsAccountant } from "../src/caps.js";
-import { getModel } from "../src/registry.js";
+import { getModel, resolveModelRoute } from "../src/registry.js";
 import type { CapsConfig } from "@pb/env";
 
 function okResponse(body: unknown) {
@@ -168,6 +168,13 @@ describe("OpenRouterClient", () => {
 const BIG = Number.MAX_SAFE_INTEGER;
 
 describe("CapsAccountant", () => {
+  it("starts with carried usage", () => {
+    const caps = new CapsAccountant({ maxLlmCalls: 3, maxTotalTokens: BIG, maxUsdEstimate: BIG }, { calls: 2, promptTokens: 4, completionTokens: 5, usdEstimate: 1 });
+    expect(caps.used.calls).toBe(2);
+    expect(caps.exceeded()).toBe(false);
+    caps.recordUsage(GPT, 1, 1);
+    expect(caps.exceeded()).toBe(true);
+  });
   it("accumulates tokens and usd correctly for a known model", () => {
     const caps = new CapsAccountant({
       maxLlmCalls: BIG,
@@ -194,5 +201,13 @@ describe("CapsAccountant", () => {
     expect(caps.exceeded()).toBe(false);
     caps.recordUsage(GPT, 15, 15);
     expect(caps.exceeded()).toBe(true);
+  });
+});
+
+describe("model routing", () => {
+  it("uses provider slug while preserving inferred provider", () => {
+    const route = resolveModelRoute("opencode/kimi-k2.6");
+    expect(route.model.slug).toBe("kimi-k2.6");
+    expect(route.provider.apiKeyEnv).toBe("OPENCODE_API_KEY");
   });
 });

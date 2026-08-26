@@ -2,6 +2,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   PaperclipEnv,
+  resolveGameIdentity,
   stageOf,
   type Action,
   type EnvConfig,
@@ -9,12 +10,12 @@ import {
   type SaveDump,
   type Snapshot,
 } from "@pb/env";
+import { GAME_REVISION } from "@pb/env";
 import { ConversationBuffer, getHarness, type Harness, type ParseResult } from "@pb/harnesses";
 import {
   CapsAccountant,
-  getModel,
   OpenRouterClient,
-  resolveProvider,
+  resolveModelRoute,
   type ChatMessage,
   type CompleteResult,
   type ModelInfo,
@@ -44,6 +45,7 @@ export interface RunResult {
 }
 
 interface AccountingTotals {
+  decisions: number;
   calls: number;
   promptTokens: number;
   completionTokens: number;
@@ -84,7 +86,7 @@ function parseToolEnvelope(harness: Harness, res: CompleteResult): ParseResult {
 
 // Last run_end's accounting from a prior session, so a resumed run reports
 // cumulative token/usd/call totals instead of resetting them.
-function carriedTotals(lines: string[]): AccountingTotals {
+export function carriedTotals(lines: string[]): AccountingTotals {
   const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
   for (const line of [...lines].reverse()) {
     let parsed: unknown;
@@ -99,13 +101,14 @@ function carriedTotals(lines: string[]): AccountingTotals {
     if (rec.totals === null || typeof rec.totals !== "object") break;
     const tot = rec.totals as Record<string, unknown>;
     return {
+      decisions: num(tot.decisions),
       calls: num(tot.calls),
       promptTokens: num(tot.promptTokens),
       completionTokens: num(tot.completionTokens),
       usdEstimate: num(tot.usdEstimate),
     };
   }
-  return { calls: 0, promptTokens: 0, completionTokens: 0, usdEstimate: 0 };
+  return { decisions: 0, calls: 0, promptTokens: 0, completionTokens: 0, usdEstimate: 0 };
 }
 
 export async function runEntry(
@@ -114,7 +117,14 @@ export async function runEntry(
   resultsRoot: string,
   opts: RunOptions,
 ): Promise<RunResult> {
-  const runId = computeRunId(entry, cfg.configVersion, "1");
+  const gameDir = path.resolve(import.meta.dirname, "../../env/game");
+  const gameRevision = resolveGameIdentity(gameDir, GAME_REVISION);
+  const runId = computeRunId(entry, cfg.configVersion, "1", {
+    maxDecisions: cfg.maxDecisions,
+    env: cfg.env,
+    caps: cfg.caps,
+    gameRevision,
+  });
   const runDir = path.join(resultsRoot, "runs", runId);
 
   try {
@@ -148,7 +158,7 @@ export async function runEntry(
   const resumed = savedDump !== null;
   const carried = resumed
     ? carriedTotals(await log.readAll())
-    : { calls: 0, promptTokens: 0, completionTokens: 0, usdEstimate: 0 };
+    : { decisions: 0, calls: 0, promptTokens: 0, completionTokens: 0, usdEstimate: 0 };
 
   log.append({
     t: "run_start",
@@ -166,7 +176,7 @@ export async function runEntry(
 
   let env: PaperclipEnv;
   try {
-    env = await PaperclipEnv.create({ headless: cfg.env.headless, tickFactor: cfg.env.tickFactor });
+    env = await PaperclipEnv.create({ headless: cfg.env.headless, tickFactor: cfg.env.tickFactor, seed: entry.seed });
   } catch (e) {
     log.append({ t: "error", message: `env create failed: ${e instanceof Error ? e.message : String(e)}` });
     await log.flush();
@@ -178,13 +188,10 @@ export async function runEntry(
     else await env.newRun();
 
     const harness = getHarness(entry.harness);
-    const caps = new CapsAccountant(cfg.caps);
+    const caps = new CapsAccountant(cfg.caps, carried);
     let llm: { model: ModelInfo; client: OpenRouterClient } | null = null;
     if (opts.agent === "llm") {
-      const model = getModel(entry.model);
-      const provider = resolveProvider(
-        entry.provider ?? model.provider,
-      );
+      const { model, provider } = resolveModelRoute(entry.model, entry.provider);
       // Gateway variants (e.g. OpenCode Go vs Zen) may use a different base
       // URL with the same wire format - <PROVIDER>_BASE_URL overrides it.
       const envBaseUrl =
@@ -203,7 +210,7 @@ export async function runEntry(
     const buffer = new ConversationBuffer(harness.systemPrompt());
     const stuck = new StuckDetector(30);
     let prevSnap: Snapshot | null = null;
-    let seq = 0;
+    let seq = carried.decisions;
     let endReason: EndReason | null = null;
     let lastActTicks = 0;
     let lastStage = -1;
@@ -279,12 +286,16 @@ export async function runEntry(
               : buffer.compose(obs);
             log.append({ t: "llm_req", seq, model: entry.model });
             const res = await llm.client.complete({
-              model: entry.model,
+              model: llm.model.slug,
               messages,
               tools: harness.tools?.(snap),
             });
             log.append({ t: "llm_resp", seq, usage: res.usage });
             caps.recordUsage(llm.model, res.usage.prompt_tokens, res.usage.completion_tokens);
+            if (caps.exceeded()) {
+              endReason = "budget_exhausted";
+              break;
+            }
             const parsed =
               harness.id === "tools"
                 ? parseToolEnvelope(harness, res)
@@ -296,8 +307,11 @@ export async function runEntry(
             }
             parseError = parsed.error;
           }
+          if (endReason) break;
           buffer.push(obs, reply);
         }
+
+        if (endReason) break;
 
         const ex = await env.execute(action, snap);
         log.append({
@@ -308,20 +322,27 @@ export async function runEntry(
           action,
         });
 
-        if (stuck.push(snapshotStateKey(snap)) && !first) {
+        const afterSnap = await env.snapshot();
+        for (const id of detectMilestones(snap, afterSnap)) {
+          if (milestonesSeen.has(id)) continue;
+          milestonesSeen.add(id);
+          buffer.noteMilestone(id);
+          log.append({ t: "milestone", id, ticks: afterSnap.ticks });
+        }
+        if (stuck.push(snapshotStateKey(afterSnap)) && !first) {
           endReason = "stuck";
           log.append({ t: "stuck", ticks: snap.ticks });
         }
 
-        if (stageOf(snap) === 3 && snap.exploredPct >= 99.999) endReason = "endgame";
+        if (stageOf(afterSnap) === 3 && afterSnap.exploredPct >= 99.999) endReason = "endgame";
 
         if (seq % cfg.env.checkpointEveryDecisions === 0) {
           await writeFile(checkpointPath, JSON.stringify(await env.checkpoint()));
-          log.append({ t: "checkpoint", ticks: snap.ticks });
+          log.append({ t: "checkpoint", ticks: afterSnap.ticks });
         }
 
         await log.flush();
-        prevSnap = snap;
+        prevSnap = afterSnap;
         if (!endReason) await sleep(25);
       }
     } catch (e) {
@@ -338,10 +359,10 @@ export async function runEntry(
       totals: {
         decisions: seq,
         totalClips: prevSnap?.totalClips ?? 0,
-        calls: carried.calls + caps.used.calls,
-        promptTokens: carried.promptTokens + caps.used.promptTokens,
-        completionTokens: carried.completionTokens + caps.used.completionTokens,
-        usdEstimate: carried.usdEstimate + caps.used.usdEstimate,
+        calls: caps.used.calls,
+        promptTokens: caps.used.promptTokens,
+        completionTokens: caps.used.completionTokens,
+        usdEstimate: caps.used.usdEstimate,
       },
     });
     await log.flush();

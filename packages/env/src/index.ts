@@ -7,3 +7,5 @@ export * from "./extractor.js";
 export * from "./actions.js";
 export * from "./lifecycle.js";
 export * from "./driver.js";
+export * from "./random.js";
+export * from "./fetch-game.js";
