@@ -1,0 +1,67 @@
+import { describe, it, expect } from "vitest";
+import { NarratedHarness, SYSTEM_PROMPT } from "../src/narrated.js";
+import { snapFixture } from "./fixture.js";
+
+const h = new NarratedHarness();
+const snap = snapFixture();
+
+describe("narrated harness render", () => {
+  it("contains stage and action id lines", () => {
+    const out = h.render(snap);
+    expect(out).toContain("Stage 1");
+    expect(out).toContain("make_clips");
+  });
+  it("is deterministic", () => {
+    expect(h.render(snap)).toBe(h.render(snap));
+  });
+  it("pre-splits compound probe-stat ids", () => {
+    const s = { ...snap, actions: [{ id: "raise_probe_stat:speed", label: "Probe Speed +", enabled: true }] };
+    const out = h.render(s);
+    expect(out).toContain("- raise_probe_stat stat=speed — Probe Speed +");
+    expect(out).not.toContain("raise_probe_stat:speed");
+  });
+  it("offers pick_strat whenever the picker element exists", () => {
+    expect(h.render({ ...snap, strategyPicker: 2 })).toContain(
+      "- pick_strat strat=0..9 — choose tournament strategy",
+    );
+    // 10 = placeholder slot present; -1 = element absent entirely
+    expect(h.render(snap)).toContain("pick_strat");
+    expect(h.render({ ...snap, strategyPicker: -1 })).not.toContain("pick_strat");
+  });
+  it("marks affordable repeatables as AFFORDABLE even when purchased", () => {
+    const s = {
+      ...snap,
+      projects: [{ id: "pBribe", title: "Goodwill", tag: "", affordable: true, purchased: true }],
+    };
+    const line = h.render(s)
+      .split("\n")
+      .find((l) => l.includes("pBribe"));
+    expect(line).toContain("AFFORDABLE");
+    expect(line).not.toContain("done");
+  });
+  it("documents the probe-stat action shape in the system prompt", () => {
+    expect(SYSTEM_PROMPT).toContain('"raise_probe_stat","stat":"speed"');
+  });
+});
+
+describe("narrated harness parse", () => {
+  it("parses a valid JSON action", () => {
+    const r = h.parse('{"type":"make_clips","n":10}');
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.action).toEqual({ type: "make_clips", n: 10 });
+  });
+  it("rejects bare numeric reply with a JSON-related error", () => {
+    const r = h.parse("2");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(/JSON/);
+  });
+  it("falls back to word scan for param-less actions", () => {
+    const r = h.parse("noop");
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.action).toEqual({ type: "noop" });
+  });
+  it("rejects garbage without any action token", () => {
+    const r = h.parse("hello world");
+    expect(r.ok).toBe(false);
+  });
+});

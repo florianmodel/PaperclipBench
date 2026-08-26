@@ -1,0 +1,80 @@
+import path from "node:path";
+import { existsSync } from "node:fs";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { startStaticServer, type StartedServer } from "./server.js";
+import { buildTickPatch } from "./patch.js";
+import { extractSnapshot } from "./extractor.js";
+import { executeAction, type ExecResult } from "./actions.js";
+import { freshReset, dumpSave, restoreSave, type SaveDump } from "./lifecycle.js";
+import { DEFAULT_ENV, type EnvConfig } from "./config.js";
+import type { Action, Snapshot } from "./schema.js";
+
+export interface DriverOptions extends Partial<EnvConfig> {}
+
+const NAME_SHIM_INIT = "window.__name = window.__name || ((f) => f);";
+
+export class PaperclipEnv {
+  readonly cfg: EnvConfig;
+  private constructor(
+    private browser: Browser,
+    private context: BrowserContext,
+    readonly page: Page,
+    private site: StartedServer,
+    cfg: EnvConfig,
+  ) {
+    this.cfg = cfg;
+  }
+
+  static async create(opts: DriverOptions = {}): Promise<PaperclipEnv> {
+    const cfg: EnvConfig = { ...DEFAULT_ENV, ...opts };
+    const gameDir = path.resolve(import.meta.dirname, "../game");
+    if (!existsSync(path.join(gameDir, "index2.html"))) {
+      throw new Error("game mirror missing - run `pnpm setup:game` first");
+    }
+    const site = await startStaticServer(gameDir);
+    let browser: Browser | undefined;
+    let context: BrowserContext | undefined;
+    try {
+      browser = await chromium.launch({ headless: cfg.headless });
+      context = await browser.newContext();
+      // __name shim MUST come before the tick patch: it protects tsx-transpiled
+      // evaluate callbacks; verified necessary under tsx, harmless elsewhere.
+      await context.addInitScript(NAME_SHIM_INIT);
+      await context.addInitScript(buildTickPatch(cfg.tickFactor));
+      const page = await context.newPage();
+      await page.goto(site.url, { waitUntil: "load" });
+      return new PaperclipEnv(browser, context, page, site, cfg);
+    } catch (e) {
+      if (context) await context.close().catch(() => {});
+      if (browser) await browser.close().catch(() => {});
+      await site.close();
+      throw e;
+    }
+  }
+
+  async newRun(): Promise<void> {
+    await freshReset(this.page);
+  }
+
+  async snapshot(): Promise<Snapshot> {
+    return extractSnapshot(this.page);
+  }
+
+  async execute(a: Action, s: Snapshot): Promise<ExecResult> {
+    return executeAction(this.page, a, s);
+  }
+
+  async checkpoint(): Promise<SaveDump> {
+    return dumpSave(this.page);
+  }
+
+  async restore(cp: SaveDump): Promise<void> {
+    await restoreSave(this.page, cp);
+  }
+
+  async close(): Promise<void> {
+    await this.site.close();
+    await this.context.close();
+    await this.browser.close();
+  }
+}
