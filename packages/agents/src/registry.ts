@@ -100,46 +100,46 @@ export const MODEL_REGISTRY: Record<string, ModelInfo> = {
     usdPerMTokIn: 0,
     usdPerMTokOut: 0,
   },
-  // OpenCode Zen (opencode.ai/zen) - key from opencode.ai/auth, billed per
-  // request via credits; some models free for limited periods. USD estimates
-  // are 0 because Zen pricing is per-request credit based - treat cost
-  // figures as unavailable for these entries.
-  "opencode/glm-5.2": {
-    slug: "glm-5.2",
+  // OpenCode Zen (opencode.ai/zen) - key from opencode.ai/auth. On Go
+  // subscription keys only the -free slugs respond without extra credits
+  // (verified 2026-08-27); paid slugs return CreditsError. USD estimates are
+  // 0 because these are free slugs.
+  "opencode/hy3-free": {
+    slug: "hy3-free",
     provider: "opencode",
-    label: "GLM 5.2 (Zen)",
-    ctxTokens: 200_000,
-    usdPerMTokIn: 0,
-    usdPerMTokOut: 0,
-  },
-  "opencode/kimi-k2.6": {
-    slug: "kimi-k2.6",
-    provider: "opencode",
-    label: "Kimi K2.6 (Zen)",
-    ctxTokens: 262_144,
-    usdPerMTokIn: 0,
-    usdPerMTokOut: 0,
-  },
-  "opencode/minimax-m3": {
-    slug: "minimax-m3",
-    provider: "opencode",
-    label: "MiniMax M3 (Zen)",
-    ctxTokens: 200_000,
-    usdPerMTokIn: 0,
-    usdPerMTokOut: 0,
-  },
-  "opencode/deepseek-v4-flash-free": {
-    slug: "deepseek-v4-flash-free",
-    provider: "opencode",
-    label: "DeepSeek V4 Flash (Zen, free)",
+    label: "HY3 (Zen, free)",
     ctxTokens: 128_000,
     usdPerMTokIn: 0,
     usdPerMTokOut: 0,
   },
-  "opencode/grok-4.5": {
-    slug: "grok-4.5",
+  "opencode/laguna-s-2.1-free": {
+    slug: "laguna-s-2.1-free",
     provider: "opencode",
-    label: "Grok 4.5 (Zen)",
+    label: "Laguna S 2.1 (Zen, free)",
+    ctxTokens: 262_144,
+    usdPerMTokIn: 0,
+    usdPerMTokOut: 0,
+  },
+  "opencode/big-pickle": {
+    slug: "big-pickle",
+    provider: "opencode",
+    label: "Big Pickle (Zen, free)",
+    ctxTokens: 128_000,
+    usdPerMTokIn: 0,
+    usdPerMTokOut: 0,
+  },
+  "opencode/mimo-v2.5-free": {
+    slug: "mimo-v2.5-free",
+    provider: "opencode",
+    label: "MiMo v2.5 (Zen, free)",
+    ctxTokens: 128_000,
+    usdPerMTokIn: 0,
+    usdPerMTokOut: 0,
+  },
+  "opencode/nemotron-3.5-lightning-free": {
+    slug: "nemotron-3.5-lightning-free",
+    provider: "opencode",
+    label: "Nemotron 3.5 Lightning (Zen, free)",
     ctxTokens: 256_000,
     usdPerMTokIn: 0,
     usdPerMTokOut: 0,

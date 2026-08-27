@@ -206,8 +206,8 @@ describe("CapsAccountant", () => {
 
 describe("model routing", () => {
   it("uses provider slug while preserving inferred provider", () => {
-    const route = resolveModelRoute("opencode/kimi-k2.6");
-    expect(route.model.slug).toBe("kimi-k2.6");
+    const route = resolveModelRoute("opencode/big-pickle");
+    expect(route.model.slug).toBe("big-pickle");
     expect(route.provider.apiKeyEnv).toBe("OPENCODE_API_KEY");
   });
 });
