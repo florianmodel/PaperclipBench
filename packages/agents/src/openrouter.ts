@@ -22,6 +22,11 @@ export interface CompleteResult {
 const OPENROUTER_API = "https://openrouter.ai/api/v1/chat/completions";
 
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503]);
+// Free-tier gateways (Zen -free slugs) rate-limit aggressively; give 429s
+// more attempts and a longer capped backoff than transient 5xx errors.
+const attemptLimit = (status: number): number => (status === 429 ? 6 : 3);
+const waitMs = (base: number, attempt: number): number =>
+  Math.min(60_000, base * 2 ** (attempt - 1));
 
 export class OpenRouterClient {
   constructor(
@@ -82,10 +87,11 @@ export class OpenRouterClient {
         };
       }
       const txt = await res.text().catch(() => "");
-      if (!RETRYABLE_STATUSES.has(res.status) || attempt >= 3) {
+      if (!RETRYABLE_STATUSES.has(res.status) || attempt >= attemptLimit(res.status)) {
         throw new Error(`openrouter request failed (${res.status}): ${txt.slice(0, 200)}`);
       }
-      await new Promise((r) => setTimeout(r, backoff * 2 ** (attempt - 1)));
+      const base = res.status === 429 ? 4000 : backoff;
+      await new Promise((r) => setTimeout(r, waitMs(base, attempt)));
     }
   }
 }
