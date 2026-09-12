@@ -88,4 +88,14 @@ describe("carriedTotals", () => {
       usdEstimate: 0.25,
     });
   });
+
+  it("recovers a provider call durably recorded before an interrupted response", () => {
+    const lines = [
+      JSON.stringify({ t: "accounting", totals: { decisions: 2, calls: 2, promptTokens: 10, completionTokens: 4, usdEstimate: 0.2 } }),
+      JSON.stringify({ t: "llm_req", seq: 3, model: "test" }),
+    ];
+    expect(carriedTotals(lines)).toEqual({
+      decisions: 2, calls: 3, promptTokens: 10, completionTokens: 4, usdEstimate: 0.2,
+    });
+  });
 });

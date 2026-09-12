@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { mergeResults, type ResultsFile } from "../src/aggregate.js";
+import { conditionId, mergeResults, type ResultsFile } from "../src/aggregate.js";
 import type { RunSummary } from "../src/score.js";
 
 function fakeSummary(runId: string, primaryScore: number): RunSummary {
@@ -21,6 +21,16 @@ function fakeSummary(runId: string, primaryScore: number): RunSummary {
     tokens: { prompt: 10, completion: 5 },
     usdEstimate: 0.01,
     llmCalls: 2,
+    condition: {
+      configVersion: "v1-test",
+      maxDecisions: 100,
+      env: { tickFactor: 20, cadenceTicks: 300, wakeupTriggers: [], checkpointEveryDecisions: 50, headless: true },
+      caps: { maxLlmCalls: 10, maxTotalTokens: 1000, maxUsdEstimate: 1 },
+      gameRevision: "game-1",
+      timingPolicy: "frozen-during-model-calls-v1",
+      agent: "test-agent",
+      harness: "json",
+    },
   };
 }
 
@@ -64,6 +74,7 @@ describe("mergeResults", () => {
     expect(Number.isNaN(Date.parse(parsed.generatedAt))).toBe(false);
     expect(parsed.runs.map((r) => r.runId)).toEqual(["run-high", "run-low"]);
     expect(parsed.runs.map((r) => r.primaryScore)).toEqual([300, 100]);
+    expect(parsed.excluded).toEqual({ legacy: 0, invalid: 1, mismatched: 0 });
   });
 
   it("defaults configVersion to v1 and creates runs dir if missing", async () => {
@@ -72,5 +83,42 @@ describe("mergeResults", () => {
     const parsed = JSON.parse(await readFile(dest, "utf8")) as ResultsFile;
     expect(parsed.configVersion).toBe("v1");
     expect(parsed.runs).toEqual([]);
+    expect(parsed.excluded).toEqual({ legacy: 0, invalid: 0, mismatched: 0 });
+  });
+
+  it("rejects mixed condition cohorts unless explicitly selected", async () => {
+    const root = await makeTempRoot();
+    const runsDir = path.join(root, "runs");
+    const a = fakeSummary("a", 100);
+    const b = fakeSummary("b", 200);
+    b.condition = { ...b.condition!, maxDecisions: 200 };
+    await seedRun(runsDir, "a", a);
+    await seedRun(runsDir, "b", b);
+    await expect(mergeResults(root)).rejects.toThrow("incompatible condition cohorts");
+    const selected = await mergeResults(root, { conditionId: conditionId(a) });
+    const parsed = JSON.parse(await readFile(selected, "utf8")) as ResultsFile;
+    expect(parsed.runs.map((r) => r.runId)).toEqual(["a"]);
+    expect(parsed.excluded.mismatched).toBe(1);
+  });
+
+  it("excludes legacy summaries and reports them", async () => {
+    const root = await makeTempRoot();
+    await seedRun(path.join(root, "runs"), "legacy", { runId: "legacy", primaryScore: 10 });
+    const dest = await mergeResults(root);
+    const parsed = JSON.parse(await readFile(dest, "utf8")) as ResultsFile;
+    expect(parsed.runs).toEqual([]);
+    expect(parsed.excluded.legacy).toBe(1);
+  });
+
+  it("rejects malformed provenance and ranking fields", async () => {
+    const root = await makeTempRoot();
+    const malformed = fakeSummary("bad", 10);
+    malformed.condition = { ...malformed.condition!, env: null };
+    malformed.tokens = { prompt: Number.NaN, completion: 1 };
+    await seedRun(path.join(root, "runs"), "bad", malformed);
+    const dest = await mergeResults(root);
+    const parsed = JSON.parse(await readFile(dest, "utf8")) as ResultsFile;
+    expect(parsed.runs).toEqual([]);
+    expect(parsed.excluded).toEqual({ legacy: 0, invalid: 1, mismatched: 0 });
   });
 });

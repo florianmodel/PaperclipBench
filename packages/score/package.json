@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "main": "src/index.ts",
+  "scripts": {
+    "aggregate": "tsx scripts/aggregate.ts"
+  },
   "dependencies": {
     "@pb/env": "workspace:*"
   }

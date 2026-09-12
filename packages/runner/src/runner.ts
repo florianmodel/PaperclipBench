@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   PaperclipEnv,
@@ -7,10 +7,9 @@ import {
   type Action,
   type EnvConfig,
   type MatrixConfig,
-  type SaveDump,
   type Snapshot,
 } from "@pb/env";
-import { GAME_REVISION } from "@pb/env";
+import { GAME_REVISION, MODEL_TIME_POLICY } from "@pb/env";
 import { ConversationBuffer, getHarness, type Harness, type ParseResult } from "@pb/harnesses";
 import {
   CapsAccountant,
@@ -20,7 +19,7 @@ import {
   type CompleteResult,
   type ModelInfo,
 } from "@pb/agents";
-import { detectMilestones, summarizeLines, type EndReason } from "@pb/score";
+import { detectMilestones, summarizeLines, type EndReason, type RunCondition, type RunSummary, computeConditionId } from "@pb/score";
 import { scriptedDecision } from "./bots/scripted.js";
 import { computeRunId } from "./runid.js";
 import { EventLog } from "./eventlog.js";
@@ -84,11 +83,13 @@ function parseToolEnvelope(harness: Harness, res: CompleteResult): ParseResult {
   return harness.parse(JSON.stringify({ name: tc.name, args: tc.args }));
 }
 
-// Last run_end's accounting from a prior session, so a resumed run reports
-// cumulative token/usd/call totals instead of resetting them.
+// Recover durable accounting for audit. Interrupted runs are never automatically replayed.
 export function carriedTotals(lines: string[]): AccountingTotals {
   const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-  for (const line of [...lines].reverse()) {
+  let baselineIndex = -1;
+  let baseline: AccountingTotals = { decisions: 0, calls: 0, promptTokens: 0, completionTokens: 0, usdEstimate: 0 };
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i] ?? "";
     let parsed: unknown;
     try {
       parsed = JSON.parse(line);
@@ -97,18 +98,37 @@ export function carriedTotals(lines: string[]): AccountingTotals {
     }
     if (parsed === null || typeof parsed !== "object") continue;
     const rec = parsed as { t?: unknown; totals?: unknown };
-    if (rec.t !== "run_end") continue;
+    if (rec.t !== "run_end" && rec.t !== "accounting") continue;
     if (rec.totals === null || typeof rec.totals !== "object") break;
     const tot = rec.totals as Record<string, unknown>;
-    return {
+    baseline = {
       decisions: num(tot.decisions),
       calls: num(tot.calls),
       promptTokens: num(tot.promptTokens),
       completionTokens: num(tot.completionTokens),
       usdEstimate: num(tot.usdEstimate),
     };
+    baselineIndex = i;
+    break;
   }
-  return { decisions: 0, calls: 0, promptTokens: 0, completionTokens: 0, usdEstimate: 0 };
+  // An llm_req is flushed before entering the provider. If the process dies
+  // in that call, there is no response/accounting event, so reserve the call
+  // in the audit. An interrupted run is rejected rather than replayed.
+  let pendingRequests = 0;
+  for (let i = baselineIndex + 1; i < lines.length; i++) {
+    try {
+      const e = JSON.parse(lines[i] ?? "") as { t?: string };
+      if (e.t === "llm_req") pendingRequests++;
+      if (e.t === "llm_resp") pendingRequests = Math.max(0, pendingRequests - 1);
+    } catch { /* tolerate a truncated final JSONL line */ }
+  }
+  return { ...baseline, calls: baseline.calls + pendingRequests };
+}
+
+async function writeJsonAtomically(file: string, value: unknown): Promise<void> {
+  const temp = `${file}.tmp-${process.pid}`;
+  await writeFile(temp, JSON.stringify(value));
+  await rename(temp, file);
 }
 
 export async function runEntry(
@@ -119,46 +139,48 @@ export async function runEntry(
 ): Promise<RunResult> {
   const gameDir = path.resolve(import.meta.dirname, "../../env/game");
   const gameRevision = resolveGameIdentity(gameDir, GAME_REVISION);
-  const runId = computeRunId(entry, cfg.configVersion, "1", {
+  const runId = computeRunId(entry, cfg.configVersion, "2", {
     maxDecisions: cfg.maxDecisions,
     env: cfg.env,
     caps: cfg.caps,
     gameRevision,
+    modelTimePolicy: MODEL_TIME_POLICY,
+    agent: opts.agent,
   });
   const runDir = path.join(resultsRoot, "runs", runId);
 
+  const condition: RunCondition = {
+    configVersion: cfg.configVersion,
+    maxDecisions: cfg.maxDecisions,
+    env: cfg.env,
+    caps: cfg.caps,
+    gameRevision,
+    timingPolicy: MODEL_TIME_POLICY,
+    agent: opts.agent,
+    harness: entry.harness,
+  };
+  // Claim the identity before any side effects. A second process or a killed
+  // run cannot silently restart, reset budgets, or mix logs with a fresh game.
+  await mkdir(path.dirname(runDir), { recursive: true });
   try {
-    const raw = await readFile(path.join(runDir, "summary.json"), "utf8");
-    const prev = JSON.parse(raw) as Partial<RunResult>;
-    // Crashed runs are retryable per spec §5.3/§6: drop their summary so the
-    // resume path (checkpoint restore) gets a clean shot.
-    if (prev.status !== "crashed") {
-      return {
-        runId,
-        status: typeof prev.status === "string" ? prev.status : "unknown",
-        primaryScore: typeof prev.primaryScore === "number" ? prev.primaryScore : 0,
-      };
+    await mkdir(runDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    let prev: Partial<RunSummary> | null = null;
+    try {
+      prev = JSON.parse(await readFile(path.join(runDir, "summary.json"), "utf8"));
+    } catch { /* no safely completed result */ }
+    if (prev && prev.runId === runId &&
+      ["completed_endgame", "completed_max", "stuck", "budget_exhausted"].includes(prev.status ?? "") &&
+      typeof prev.primaryScore === "number" && Number.isFinite(prev.primaryScore) &&
+      prev.condition && computeConditionId(prev.condition) === computeConditionId(condition)) {
+      return { runId, status: prev.status!, primaryScore: prev.primaryScore };
     }
-    await rm(path.join(runDir, "summary.json"), { force: true });
-  } catch {
-    // no completed summary for this entry - run (or resume) it
+    throw new Error(`Interrupted, crashed, or invalid run ${runId}: automatic resume is disabled. Preserve ${runDir}; review prior spending before retrying in a fresh results root.`);
   }
-
-  await mkdir(runDir, { recursive: true });
   const log = new EventLog(runDir, runId);
-
   const checkpointPath = path.join(runDir, "checkpoint.json");
-  let savedDump: SaveDump | null = null;
-  try {
-    const parsed: unknown = JSON.parse(await readFile(checkpointPath, "utf8"));
-    if (parsed !== null && typeof parsed === "object") savedDump = parsed as SaveDump;
-  } catch {
-    savedDump = null;
-  }
-  const resumed = savedDump !== null;
-  const carried = resumed
-    ? carriedTotals(await log.readAll())
-    : { decisions: 0, calls: 0, promptTokens: 0, completionTokens: 0, usdEstimate: 0 };
+  const carried: AccountingTotals = { decisions: 0, calls: 0, promptTokens: 0, completionTokens: 0, usdEstimate: 0 };
 
   log.append({
     t: "run_start",
@@ -170,7 +192,9 @@ export async function runEntry(
       agent: opts.agent,
       tickFactor: cfg.env.tickFactor,
       configVersion: cfg.configVersion,
-      resumed,
+      modelTimePolicy: MODEL_TIME_POLICY,
+      resumed: false,
+      condition,
     },
   });
 
@@ -184,8 +208,7 @@ export async function runEntry(
   }
 
   try {
-    if (savedDump) await env.restore(savedDump);
-    else await env.newRun();
+    await env.newRun();
 
     const harness = getHarness(entry.harness);
     const caps = new CapsAccountant(cfg.caps, carried);
@@ -215,9 +238,14 @@ export async function runEntry(
     let lastActTicks = 0;
     let lastStage = -1;
     const milestonesSeen = new Set<string>();
+    let modelClockPaused = false;
 
     try {
       while (!endReason && seq < cfg.maxDecisions) {
+        if (llm) {
+          await env.pause();
+          modelClockPaused = true;
+        }
         const snap = await env.snapshot();
         const first = prevSnap === null;
 
@@ -247,18 +275,24 @@ export async function runEntry(
             }
             prevSnap = snap;
             await log.flush();
+            await env.resume();
+            modelClockPaused = false;
             if (!endReason) await sleep(200);
             continue;
           }
           if (wakeups.length > 0) trigger = "wakeup";
         }
 
+        // Keep the current observed state for terminal/error accounting.
+        prevSnap = snap;
         if (llm && caps.exceeded()) {
           endReason = "budget_exhausted";
           log.append({
             t: "budget_exhausted",
             usage: { ...caps.used },
           });
+          await env.resume();
+          modelClockPaused = false;
           break;
         }
 
@@ -285,6 +319,9 @@ export async function runEntry(
                 ]
               : buffer.compose(obs);
             log.append({ t: "llm_req", seq, model: entry.model });
+            // Make the in-flight request durable before handing control to
+            // the provider. Recovery can then charge an interrupted call.
+            await log.flush();
             const res = await llm.client.complete({
               model: llm.model.slug,
               messages,
@@ -292,6 +329,19 @@ export async function runEntry(
             });
             log.append({ t: "llm_resp", seq, usage: res.usage });
             caps.recordUsage(llm.model, res.usage.prompt_tokens, res.usage.completion_tokens);
+            log.append({
+              t: "accounting",
+              totals: {
+                decisions: seq,
+                calls: caps.used.calls,
+                promptTokens: caps.used.promptTokens,
+                completionTokens: caps.used.completionTokens,
+                usdEstimate: caps.used.usdEstimate,
+              },
+            });
+            // Persist response and cumulative spending before parsing or
+            // executing the action, both of which may throw.
+            await log.flush();
             if (caps.exceeded()) {
               endReason = "budget_exhausted";
               break;
@@ -307,11 +357,21 @@ export async function runEntry(
             }
             parseError = parsed.error;
           }
-          if (endReason) break;
+          if (endReason) {
+            await env.resume();
+            modelClockPaused = false;
+            break;
+          }
           buffer.push(obs, reply);
         }
 
-        if (endReason) break;
+        if (endReason) {
+          if (modelClockPaused) {
+            await env.resume();
+            modelClockPaused = false;
+          }
+          break;
+        }
 
         const ex = await env.execute(action, snap);
         log.append({
@@ -337,15 +397,23 @@ export async function runEntry(
         if (stageOf(afterSnap) === 3 && afterSnap.exploredPct >= 99.999) endReason = "endgame";
 
         if (seq % cfg.env.checkpointEveryDecisions === 0) {
-          await writeFile(checkpointPath, JSON.stringify(await env.checkpoint()));
+          await writeJsonAtomically(checkpointPath, await env.checkpoint());
           log.append({ t: "checkpoint", ticks: afterSnap.ticks });
         }
 
         await log.flush();
         prevSnap = afterSnap;
+        if (modelClockPaused) {
+          await env.resume();
+          modelClockPaused = false;
+        }
         if (!endReason) await sleep(25);
       }
     } catch (e) {
+      if (modelClockPaused) {
+        await env.resume().catch(() => {});
+        modelClockPaused = false;
+      }
       endReason = "crashed";
       log.append({ t: "error", message: e instanceof Error ? e.message : String(e) });
       await log.flush();
@@ -374,8 +442,9 @@ export async function runEntry(
       harness: entry.harness,
       seed: entry.seed,
       agent: opts.agent,
+      condition,
     });
-    await writeFile(path.join(runDir, "summary.json"), JSON.stringify(summary, null, 2));
+    await writeJsonAtomically(path.join(runDir, "summary.json"), summary);
     return { runId, status: summary.status, primaryScore: summary.primaryScore };
   } finally {
     await env.close().catch(() => {});

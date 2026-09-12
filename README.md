@@ -30,11 +30,11 @@ A milestone-ladder composite score (0–1000 base points) plus a clip bonus:
 The fairness contract every run is held to:
 
 - **Vanilla game mirror, self-hosted.** A stock copy of Universal Paperclips is fetched once via `pnpm setup:game` from an immutable upstream commit and served locally by the harness; the installed revision is recorded in `packages/env/game/REVISION`.
-- **Tick-rate patch honoring `tickFactor`.** The game loop is patched so simulated ticks advance at a controlled rate: multi-fire timers get compensation and single-fire paths use one `setTimeout`, keeping game-time progression deterministic across machines.
+- **Tick-rate patch honoring `tickFactor`.** The game loop is patched so simulated ticks advance at a controlled rate: multi-fire timers get compensation and single-fire paths use one `setTimeout`, preserving the configured timer acceleration. Game timers pause before model observations and remain paused through model calls, retries, and action execution; provider latency contributes no simulated time. Host scheduling can still affect timer cadence, so this is not a claim of bit-for-bit deterministic replay.
 - **Identical action vocabulary & observation harnesses for all models.** Every model sees the same snapshots (`json` or `narrated`) and can take only the same whitelisted actions.
 - **Decision cadence + wakeups.** Decisions happen on a fixed tick cadence (default every 300 ticks), plus additive wakeup triggers (`new_project_visible`, `stage_change`, `wire_exhausted`).
 - **Per-run caps.** Default limits: 400 decisions, 400 LLM calls, 2M total tokens, $10 estimated spend.
-- **Scripted-bot gate as environment proof.** A deterministic scripted agent must clear the environment end-to-end before any model runs are trusted.
+- **Scripted-bot gate as environment proof.** The scripted integration gate must reach stage 2 before model runs are trusted. It fails if the game mirror is missing. This verifies the stage-1 path, not full-game completion; later stages need separate validation before making full-game claims.
 
 ## Setup
 
@@ -45,7 +45,7 @@ corepack enable pnpm        # or: npm i -g pnpm, or use bun as the package manag
 pnpm i
 pnpm setup:game
 pnpm -C packages/env exec playwright install chromium
-cp .env.example .env        # add OPENROUTER_API_KEY and/or OPENCODE_API_KEY for paid runs
+test -e .env || cp .env.example .env  # preserve existing keys; edit privately
 ```
 
 ## Usage
@@ -56,7 +56,7 @@ Free pipeline check (no API key needed):
 pnpm bench --agent=scripted --model=scripted --harness=narrated --max=150
 ```
 
-Integration gate (~9 min, requires the fetched game):
+Stage-2 integration gate (historically ~9 min; test timeout 2 hours; requires the fetched game):
 
 ```
 pnpm vitest run packages/runner/tests/scripted-bot.test.ts
@@ -66,7 +66,7 @@ Paid smoke test (one short real-model run):
 
 ```
 pnpm smoke openai/gpt-4o-mini narrated
-pnpm smoke opencode/glm-5.2 narrated          # via OpenCode Zen instead
+# For other models, use an exact slug from packages/agents/src/registry.ts
 ```
 
 Sweeps:
@@ -103,7 +103,17 @@ Edit `MODEL_REGISTRY` in [`packages/agents/src/registry.ts`](packages/agents/src
 
 ## Data flow
 
-Each run writes to `results/runs/<run_id>/`: an event log (`<run_id>.jsonl`), `checkpoint.json` for resume, and `summary.json` when complete. Aggregation happens via `aggregate.mergeResults` — invoked automatically by the smoke script (call it after bench sweeps too) — producing `results/results.json`, which is the website data contract (phase 2).
+Each run writes an event log (`<run_id>.jsonl`), periodic `checkpoint.json`, and a final `summary.json` under `results/runs/<run_id>/`. Completed runs are cached. Interrupted, crashed, or invalid run directories are never automatically resumed: checkpoints omit full random, timer, and conversation state. Preserve the artifacts and review prior spending before an explicitly planned retry in a fresh results root. Run IDs include the new timing policy, so old results are not reused.
+
+Summaries record the effective environment, caps, decision budget, game revision, harness, agent type, and timing policy. Aggregation accepts one matching condition cohort and refuses to mix incompatible runs; legacy summaries without provenance are excluded and counted.
+
+For a dedicated results root containing one cohort:
+
+```bash
+pnpm --filter @pb/score aggregate --results=/absolute/path/to/results --configVersion=v1
+```
+
+Use an absolute results path because the package command runs from `packages/score`. If several cohorts exist, add `--conditionId=<sha256>` to select one. Inspect `results.json` for excluded counts and the expected run count before using the ranking. The smoke script also aggregates its selected cohort.
 
 ## Architecture map
 
@@ -112,7 +122,7 @@ Each run writes to `results/runs/<run_id>/`: an event log (`<run_id>.jsonl`), `c
 | `packages/env` | Playwright-driven self-hosted game mirror, action vocabulary, snapshot extraction, tick patch |
 | `packages/harnesses` | Observation/decision formats: `json`, `narrated`, `tools` |
 | `packages/agents` | OpenRouter client, model registry, token/USD caps |
-| `packages/runner` | Run orchestration, event logs, checkpoints/resume, CLI, scripted bot |
+| `packages/runner` | Run orchestration, event logs, diagnostic checkpoints, CLI, scripted bot |
 | `packages/score` | Milestone ladder, primary score, summarizer, results aggregation |
 
 ## Results viewer
@@ -136,6 +146,10 @@ Any other OpenAI-compatible gateway works via the client's `baseUrl` option.
 ## Attribution & license
 
 Universal Paperclips © Frank Lantz / Everybody House Games — <http://www.decisionproblem.com/paperclips/>. This repo automates a privately-fetched copy of the game for research purposes only; game code/assets are never committed or redistributed. All code in this repository is MIT licensed.
+
+## Benchmark execution handoff
+
+See [the execution plan](docs/benchmark-execution-plan.md) for setup, gates, isolated canaries, approved run matrices, stop conditions, and result checks. The plan is instructions for a later operator; writing it does not execute any benchmark.
 
 ## Known limitations
 

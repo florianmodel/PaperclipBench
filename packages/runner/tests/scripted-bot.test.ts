@@ -8,8 +8,12 @@ import { scriptedDecision } from "../src/bots/scripted.js";
 
 const GAME_READY = existsSync(path.resolve(import.meta.dirname, "../../env/game/index2.html"));
 
-describe.runIf(GAME_READY)("scripted bot integration", () => {
+describe("scripted bot integration (summary and stage-2 gate)", () => {
+  it("requires the installed game mirror", () => {
+    expect(GAME_READY, "run pnpm setup:game before running the integration gate").toBe(true);
+  });
   it("scores the final action snapshot", { timeout: 120_000 }, async () => {
+    if (!GAME_READY) return;
     const results = mkdtempSync(path.join(tmpdir(), "paperclip-run-"));
     const cfg = { ...DEFAULT_MATRIX, maxDecisions: 1, checkpointEveryDecisions: 1, entries: [] };
     const result = await runEntry({ model: "scripted", harness: "json", seed: 1 }, cfg, results, { agent: "scripted" });
@@ -22,6 +26,7 @@ describe.runIf(GAME_READY)("scripted bot integration", () => {
     "drives the real game from stage 1 to stage 2 under acceleration",
     { timeout: 7_200_000 },
     async () => {
+      if (!GAME_READY) return;
       const env = await PaperclipEnv.create({ headless: true, tickFactor: 30 });
       try {
         await env.newRun();

@@ -20,6 +20,20 @@ export interface RunSummaryInput {
   harness: string;
   seed: number;
   agent: string;
+  /** Provenance needed to compare runs fairly. Older summaries omit this. */
+  condition?: RunCondition;
+}
+
+export interface RunCondition {
+  configVersion: string;
+  maxDecisions: number;
+  env: unknown;
+  caps: unknown;
+  gameRevision: string;
+  timingPolicy: string;
+  /** Keep scripted and LLM harnesses in separate benchmark cohorts. */
+  agent: string;
+  harness: string;
 }
 
 export interface RunSummary extends RunSummaryInput {

@@ -33,13 +33,13 @@ describe("StuckDetector", () => {
 describe("snapshotStateKey", () => {
   it("is stable across equal rounded states", () => {
     const s = {
-      funds: 10.4,
-      unsoldClips: 99.6,
+      funds: 10,
+      unsoldClips: 100,
       buildings: { clipmakerLevel: 0, factoryLevel: 0 },
       probes: { count: 0 },
       trust: 5,
     };
-    const t = { ...s, funds: 10.2, unsoldClips: 100.4 };
+    const t = { ...s, funds: 10, unsoldClips: 100 };
     expect(snapshotStateKey(s)).toBe(snapshotStateKey(t));
   });
 
@@ -56,5 +56,19 @@ describe("snapshotStateKey", () => {
     expect(snapshotStateKey(s)).not.toBe(
       snapshotStateKey({ ...s, buildings: { clipmakerLevel: 1 } }),
     );
+  });
+
+  it("differs when non-building progression changes", () => {
+    const s = {
+      funds: 10, unsoldClips: 0, buildings: { clipmakerLevel: 0 },
+      probes: { count: 0 }, trust: 5, ops: 1, creativity: 2,
+      matter: { available: 0, acquired: 0 }, exploredPct: 0,
+    };
+    expect(snapshotStateKey(s)).not.toBe(snapshotStateKey({ ...s, ops: 2 }));
+    expect(snapshotStateKey(s)).not.toBe(snapshotStateKey({ ...s, creativity: 3 }));
+    expect(snapshotStateKey(s)).not.toBe(
+      snapshotStateKey({ ...s, matter: { available: 1, acquired: 0 } }),
+    );
+    expect(snapshotStateKey(s)).not.toBe(snapshotStateKey({ ...s, exploredPct: 1 }));
   });
 });

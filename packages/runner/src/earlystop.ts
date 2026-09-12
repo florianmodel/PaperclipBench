@@ -18,16 +18,50 @@ export class StuckDetector {
 
 export function snapshotStateKey(s: {
   funds: number;
+  totalClips?: number;
   unsoldClips: number;
   buildings: Record<string, number>;
   probes: { count: number };
   trust: number;
+  ops?: number;
+  processors?: number;
+  memory?: number;
+  creativity?: number;
+  matter?: { available: number; acquired: number };
+  exploredPct?: number;
+  flags?: Record<string, number>;
+  portTotal?: number;
+  bribeTier?: number;
+  strategyPicker?: number;
+  autoTourneyStatus?: number;
+  purchasedProjectCount?: number;
+  yomi?: number;
+  honor?: number;
+  wire?: number;
 }): string {
+  // Research, exploration, investments, and automation can all progress
+  // while the polling loop waits, so they must participate in stall detection.
   return JSON.stringify([
-    Math.round(s.funds),
-    Math.round(s.unsoldClips),
+    s.funds,
+    s.totalClips ?? 0,
+    s.unsoldClips,
+    s.ops ?? 0,
+    s.processors ?? 0,
+    s.memory ?? 0,
+    s.creativity ?? 0,
     s.probes.count,
     s.trust,
-    Object.values(s.buildings).map((v) => Math.round(v)),
+    s.matter ? [s.matter.available, s.matter.acquired] : [0, 0],
+    s.exploredPct ?? 0,
+    s.flags ? Object.keys(s.flags).sort().map((k) => s.flags?.[k] ?? 0) : [],
+    s.portTotal ?? 0,
+    s.bribeTier ?? 0,
+    s.strategyPicker ?? -1,
+    s.autoTourneyStatus ?? 0,
+    s.purchasedProjectCount ?? 0,
+    s.yomi ?? 0,
+    s.honor ?? 0,
+    s.wire ?? 0,
+    Object.values(s.buildings),
   ]);
 }

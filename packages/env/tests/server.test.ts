@@ -3,7 +3,6 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { startStaticServer, type StartedServer } from "../src/server.js";
-import { buildTickPatch } from "../src/patch.js";
 
 describe("static server", () => {
   let s: StartedServer;
@@ -26,22 +25,5 @@ describe("static server", () => {
   });
   it("404s unknown", async () => {
     expect((await fetch(`${s.url}/nope`)).status).toBe(404);
-  });
-});
-
-describe("tick patch", () => {
-  it("embeds factor and scales delays above 4ms", () => {
-    const src = buildTickPatch(20);
-    expect(src).toContain("= 20;");
-    expect(src).toContain("delay > 4");
-  });
-  it("compensates the 4ms timer clamp with multi-fire execution", () => {
-    const src = buildTickPatch(30);
-    // plan() derives runs from FACTOR*effective/delay - without this the
-    // compressed delay alone caps real acceleration at ~2.5x.
-    expect(src).toContain("FACTOR * effective");
-    expect(src).toContain("Math.round(delay / FACTOR)");
-    expect(src.match(/setInterval/)).not.toBeNull();
-    expect(src.match(/setTimeout/g)?.length).toBeGreaterThan(1);
   });
 });

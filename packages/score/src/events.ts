@@ -9,6 +9,7 @@ export type RunEvent =
       seq: number;
       usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
     }
+  | { t: "accounting"; totals: RunEndTotals }
   | { t: "action"; seq: number; result: string; detail: string; action?: unknown }
   | { t: "milestone"; id: string; ticks: number }
   | { t: "checkpoint"; ticks: number }

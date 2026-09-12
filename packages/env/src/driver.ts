@@ -67,6 +67,18 @@ export class PaperclipEnv {
     return extractSnapshot(this.page);
   }
 
+  async pause(): Promise<void> {
+    await this.page.evaluate(() => {
+      (window as unknown as { __pbPauseTimers: () => void }).__pbPauseTimers();
+    });
+  }
+
+  async resume(): Promise<void> {
+    await this.page.evaluate(() => {
+      (window as unknown as { __pbResumeTimers: () => void }).__pbResumeTimers();
+    });
+  }
+
   async execute(a: Action, s: Snapshot): Promise<ExecResult> {
     return executeAction(this.page, a, s);
   }

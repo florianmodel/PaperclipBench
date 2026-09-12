@@ -1,7 +1,9 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { runEntry } from "../src/runner.js";
 import { loadEnvFile } from "../src/envfile.js";
 import { DEFAULT_MATRIX } from "@pb/env";
-import { mergeResults } from "@pb/score";
+import { conditionId, mergeResults, type RunSummary } from "@pb/score";
 
 loadEnvFile();
 const provider = (process.argv[4] ?? (process.argv[2]?.startsWith("opencode/") ? "opencode" : "openrouter")) as "openrouter" | "opencode";
@@ -15,4 +17,11 @@ const harness = (process.argv[3] ?? "narrated") as "json" | "narrated" | "tools"
 const cfg = { ...DEFAULT_MATRIX, configVersion: "smoke-v1", maxDecisions: 60, entries: [] };
 const r = await runEntry({ model, provider, harness, seed: 1 }, cfg, "results", { agent: "llm", apiKey: key });
 console.log("run:", JSON.stringify(r));
-console.log("merged:", await mergeResults("results", "smoke-v1"));
+if (r.status === "crashed") {
+  process.exitCode = 1;
+} else {
+  const summary = JSON.parse(await readFile(path.join("results", "runs", r.runId, "summary.json"), "utf8")) as RunSummary;
+  const selectedCondition = conditionId(summary);
+  if (!selectedCondition) throw new Error("Smoke summary is missing valid condition provenance");
+  console.log("merged:", await mergeResults("results", { conditionId: selectedCondition }));
+}

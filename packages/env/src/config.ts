@@ -1,3 +1,5 @@
+export const MODEL_TIME_POLICY = "pause-during-model-calls-v1";
+
 export interface EnvConfig {
   seed?: number;
   tickFactor: number;
