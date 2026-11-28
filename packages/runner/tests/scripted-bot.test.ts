@@ -15,7 +15,7 @@ describe("scripted bot integration (summary and stage-2 gate)", () => {
   it("scores the final action snapshot", { timeout: 120_000 }, async () => {
     if (!GAME_READY) return;
     const results = mkdtempSync(path.join(tmpdir(), "paperclip-run-"));
-    const cfg = { ...DEFAULT_MATRIX, maxDecisions: 1, checkpointEveryDecisions: 1, entries: [] };
+    const cfg = { ...DEFAULT_MATRIX, maxDecisions: 20, checkpointEveryDecisions: 5, entries: [] };
     const result = await runEntry({ model: "scripted", harness: "json", seed: 1 }, cfg, results, { agent: "scripted" });
     const summary = JSON.parse(readFileSync(path.join(results, "runs", result.runId, "summary.json"), "utf8")) as { totalClips: number; primaryScore: number; milestones: Record<string, number> };
     expect(summary.totalClips).toBeGreaterThan(0);
@@ -23,11 +23,11 @@ describe("scripted bot integration (summary and stage-2 gate)", () => {
     expect(summary.milestones.first_clip).toBeTypeOf("number");
   });
   it(
-    "drives the real game from stage 1 to stage 2 under acceleration",
-    { timeout: 7_200_000 },
+    "drives the real game from stage 1 to stage 2 on the virtual clock",
+    { timeout: 1_800_000 },
     async () => {
       if (!GAME_READY) return;
-      const env = await PaperclipEnv.create({ headless: true, tickFactor: 30 });
+      const env = await PaperclipEnv.create({ headless: true, seed: 1 });
       try {
         await env.newRun();
         let decisions = 0;
@@ -35,19 +35,15 @@ describe("scripted bot integration (summary and stage-2 gate)", () => {
         let lastKey = "";
         let lastProgressTick = 0;
         let last: Snapshot | null = null;
-        // Decision budget sized against measured dynamics: even under true
-        // 30x acceleration the stage-1 -> stage-2 arc (creativity accrual,
-        // ops banking for the 20k-70k op projects, then the fib-milestone /
-        // Goodwill-bribe grind from trust ~85 to 100 at billions of clips)
-        // needs thousands of mostly-waiting decisions; run-to-run variance
-        // is ~2x, so the cap and timeout are sized for the slow tail.
+        const CADENCE = 3000;
+        // Virtual time costs only CPU, so the budget is generous; the stall
+        // check below fails fast if the bot stops making progress.
         while (!reachedStage2 && decisions < 100000) {
           const s = await env.snapshot();
           last = s;
           reachedStage2 = s.flags.humanFlag === 0;
           if (reachedStage2) break;
-          const act = scriptedDecision(s);
-          await env.execute(act, s);
+          await env.execute(scriptedDecision(s), s);
           decisions++;
           const key = JSON.stringify([
             Math.round(s.funds), Math.round(s.unsoldClips), s.buildings.clipmakerLevel,
@@ -57,24 +53,17 @@ describe("scripted bot integration (summary and stage-2 gate)", () => {
             lastKey = key;
             lastProgressTick = s.ticks;
           } else if (s.ticks - lastProgressTick > 300_000) {
-            throw new Error(`stalled: no progress 30k+ ticks. state=${JSON.stringify({
+            throw new Error(`stalled: no progress 300k+ ticks. state=${JSON.stringify({
               funds: s.funds, wire: s.wire, clips: s.totalClips, unsold: s.unsoldClips,
               margin: s.margin, ops: s.ops, trust: s.trust, projectsBought: s.projects.filter((p) => p.purchased).length,
-              projectsVisible: s.projects.slice(0, 5).map((p) => `${p.id}:${p.affordable ? "AFFORDABLE" : ""}`),
               actions: s.actions.map((a) => a.id).slice(0, 20),
             })}`);
           }
-          await new Promise((r) => setTimeout(r, 50));
+          await env.advanceTicks(CADENCE);
         }
         if (!reachedStage2 && last) {
           console.log("gate-exit state:", JSON.stringify({
-            decisions, ticks: last.ticks, trust: last.trust, yomi: Math.round(last.yomi),
-            funds: Math.round(last.funds), clips: last.totalClips, unsold: last.unsoldClips,
-            ops: Math.round(last.ops), memory: last.memory, processors: last.processors,
-            creativity: Math.round(last.creativity), margin: last.margin,
-            acLevel: last.buildings.clipmakerLevel, mgLevel: last.buildings.megaClipperLevel,
-            bought: last.projects.filter((p) => p.purchased).length,
-            affordableVisible: last.projects.filter((p) => p.affordable).map((p) => p.id).slice(0, 10),
+            decisions, ticks: last.ticks, trust: last.trust, clips: last.totalClips, funds: Math.round(last.funds),
           }));
         }
         expect(reachedStage2).toBe(true);

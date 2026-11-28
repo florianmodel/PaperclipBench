@@ -56,7 +56,8 @@ function isEnvConfig(value: unknown): value is EnvConfig {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const e = value as Record<string, unknown>;
   const triggers = e.wakeupTriggers;
-  return typeof e.tickFactor === "number" && Number.isFinite(e.tickFactor) && e.tickFactor > 0 &&
+  return typeof e.wakeCheckTicks === "number" && Number.isInteger(e.wakeCheckTicks) && e.wakeCheckTicks > 0 &&
+    typeof e.stuckTicks === "number" && Number.isInteger(e.stuckTicks) && e.stuckTicks > 0 &&
     typeof e.cadenceTicks === "number" && Number.isFinite(e.cadenceTicks) && e.cadenceTicks >= 0 &&
     Array.isArray(triggers) && triggers.every((t) => t === "new_project_visible" || t === "stage_change" || t === "wire_exhausted") &&
     typeof e.checkpointEveryDecisions === "number" && Number.isInteger(e.checkpointEveryDecisions) && e.checkpointEveryDecisions > 0 &&

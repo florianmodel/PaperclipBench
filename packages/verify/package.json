@@ -1,0 +1,11 @@
+{
+  "name": "@pb/verify",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@pb/env": "workspace:*",
+    "@pb/harnesses": "workspace:*",
+    "@pb/score": "workspace:*"
+  }
+}

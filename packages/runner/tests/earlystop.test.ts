@@ -72,3 +72,21 @@ describe("snapshotStateKey", () => {
     expect(snapshotStateKey(s)).not.toBe(snapshotStateKey({ ...s, exploredPct: 1 }));
   });
 });
+
+import { TickStuckDetector } from "../src/earlystop.js";
+
+describe("TickStuckDetector", () => {
+  it("trips only after the key is unchanged for the whole tick window", () => {
+    const d = new TickStuckDetector(100);
+    expect(d.push("a", 0)).toBe(false);
+    expect(d.push("a", 99)).toBe(false);
+    expect(d.push("a", 100)).toBe(true);
+  });
+  it("resets the window when the key changes", () => {
+    const d = new TickStuckDetector(100);
+    d.push("a", 0);
+    expect(d.push("b", 90)).toBe(false);
+    expect(d.push("b", 189)).toBe(false);
+    expect(d.push("b", 190)).toBe(true);
+  });
+});

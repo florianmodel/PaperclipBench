@@ -1,16 +1,25 @@
-export const MODEL_TIME_POLICY = "pause-during-model-calls-v1";
+/** Simulated time moves only through PaperclipEnv.advanceTicks; model latency costs no game time. */
+export const TIMING_POLICY = "virtual-clock-v1";
+/** Ticks advanced between wake-up/milestone/endgame checks while waiting for the next decision. */
+export const WAKE_CHECK_TICKS = 25;
+/** A run ends as "stuck" after this many virtual ticks without any change in the progress state key. */
+export const STUCK_TICKS = 6000;
 
 export interface EnvConfig {
   seed?: number;
-  tickFactor: number;
   cadenceTicks: number;
+  /** Granularity (ticks) of wake-up/milestone/endgame checks between decisions. Part of the condition. */
+  wakeCheckTicks: number;
+  /** Virtual ticks without progress before a run is declared stuck. Part of the condition. */
+  stuckTicks: number;
   wakeupTriggers: Array<"new_project_visible" | "stage_change" | "wire_exhausted">;
   checkpointEveryDecisions: number;
   headless: boolean;
 }
 export const DEFAULT_ENV: EnvConfig = {
-  tickFactor: 20,
   cadenceTicks: 300,
+  wakeCheckTicks: WAKE_CHECK_TICKS,
+  stuckTicks: STUCK_TICKS,
   wakeupTriggers: ["new_project_visible", "stage_change", "wire_exhausted"],
   checkpointEveryDecisions: 50,
   headless: true,
@@ -38,7 +47,7 @@ export interface MatrixConfig {
   caps: CapsConfig;
 }
 export const DEFAULT_MATRIX: MatrixConfig = {
-  configVersion: "v1",
+  configVersion: "v2",
   entries: [],
   maxDecisions: DEFAULT_MAX_DECISIONS,
   env: DEFAULT_ENV,

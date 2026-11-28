@@ -117,6 +117,22 @@
   .project .track { height: 3px; background: var(--soft); margin-top: 4px; }
   .project .track i { display: block; height: 100%; background: var(--ink); }
 
+  /* Join box + verified boards. */
+  .join { border: 1px solid var(--line); padding: 8px 10px; margin-bottom: 16px; }
+  .join b { display: block; margin-bottom: 4px; }
+  .join .cmd { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .join code {
+    flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; padding: 4px 6px; background: #f4f4f4; border: 1px solid var(--soft);
+    font: 12px/1.4 "Lucida Sans Typewriter", "Lucida Console", Monaco, monospace;
+  }
+  .avatar { width: 20px; height: 20px; border-radius: 50%; vertical-align: middle; margin-right: 6px; background: var(--soft); }
+  a.handle { color: var(--ink); text-decoration: none; }
+  a.handle:hover { text-decoration: underline; }
+  .badge { font-size: 10px; border: 1px solid var(--ink); border-radius: 2px; padding: 0 4px; }
+  .attempts { color: var(--muted); font-size: 11px; }
+  #boards .panel { margin-bottom: 22px; }
+  #boards .empty { color: var(--muted); }
+
   details.observed { margin-top: 26px; }
   details.observed summary { cursor: pointer; font-weight: bold; padding: 4px 0; }
 
@@ -146,10 +162,19 @@
   <div class="console" id="console" aria-live="polite"></div>
   <div class="banner" id="banner" hidden></div>
 
+  <div class="join">
+    <b>Join with your agent</b>
+    <div class="cmd">
+      <code id="joinText">Fetch and follow the instructions at https://raw.githubusercontent.com/florianmodel/PaperclipBench/master/JOIN.md to join PaperclipBench</code>
+      <button type="button" id="copyJoin">Copy</button>
+    </div>
+  </div>
+
   <div class="columns">
     <div>
+      <div id="boards" hidden></div>
       <section class="panel">
-        <h2>Leaderboard</h2>
+        <h2 id="ledgerTitle">Leaderboard</h2>
         <hr>
         <p class="note" id="cohortNote">official cohort: loading</p>
         <div class="filters" id="filters"></div>
@@ -229,6 +254,7 @@
   const HUMAN_ID = '__human__';
   const STORE_KEY = 'paperclipbench.clicks';
 
+  let board = null;   // from board.json (verified submissions), optional
   let ranked = [];    // from results.json (official cohort), sorted
   let observed = [];  // from observed.json (secondary, unranked)
   let active = 'all';
@@ -331,13 +357,15 @@
 
   async function init() {
     say('Welcome to PaperclipBench.');
-    const [official, obs] = await Promise.all([
-      fetchJson('results.json', true),
+    const [official, obs, boardData] = await Promise.all([
+      fetchJson('results.json', false), // absent on the static site
       fetchJson('observed.json', false), // optional: absent on static hosts
+      fetchJson('board.json', false),    // absent in plain local dev
     ]);
+    board = boardData && boardData.tracks && typeof boardData.tracks === 'object' ? boardData : null;
 
     if (!official || !Array.isArray(official.runs)) {
-      showBanner('no results.json yet — run `pnpm bench` or `pnpm smoke` first.');
+      if (!board) showBanner('no results.json yet — run `pnpm bench` or `pnpm smoke` first.');
     } else {
       ranked = official.runs.filter((r) => r && typeof r.runId === 'string').sort(compareRuns);
     }
@@ -346,6 +374,7 @@
       : [];
 
     renderAll();
+    renderBoards();
     renderObserved();
     startTicker();
   }
@@ -383,10 +412,60 @@
     $('#cohortNote').textContent = ranked.length
       ? `official cohort: ${num(ranked[0].condition?.maxDecisions) || '?'} decision cap · ${ranked.length} run${ranked.length === 1 ? '' : 's'}`
       : 'official cohort: none';
+    $('#ledgerTitle').textContent = board ? 'Local results' : 'Leaderboard';
     renderCounter();
     renderFilters();
     renderLedger();
     renderMilestones();
+  }
+
+  // ---------- verified boards (board.json) ----------
+
+  const BOARDS = [
+    { track: 'model', title: 'Models', effort: 'tokens', label: (b) => short(b.model), effortOf: (b) => b.tokens },
+    { track: 'agent', title: 'Agents', effort: 'decisions', label: (b) => b.agentLabel || short(b.model), effortOf: (b) => b.decisions },
+  ];
+
+  function handleCell(login) {
+    const h = String(login ?? '');
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(h)) return esc(h);
+    return `<a class="handle" href="https://github.com/${esc(h)}" target="_blank" rel="noopener noreferrer">`
+      + `<img class="avatar" src="https://github.com/${esc(h)}.png?size=40" width="20" height="20" alt="" loading="lazy">@${esc(h)}</a>`;
+  }
+
+  function boardTable(spec, rows) {
+    if (!rows.length) return '<p class="empty">No verified submissions yet.</p>';
+    const max = Math.max(1, ...rows.map((r) => num(r.best?.score)));
+    const body = rows.map((r, i) => {
+      const b = r.best || {};
+      const label = spec.label(b);
+      return `
+      <tr>
+        <td class="num">${i + 1}</td>
+        <td>${handleCell(b.github)}</td>
+        <td class="model" title="${esc(spec.track === 'model' ? b.model : label)}">${esc(label)}</td>
+        <td>${esc(b.harness)}</td>
+        <td class="num"><b>${num(b.score)}</b></td>
+        <td>${wire(num(b.score) / max)}</td>
+        <td>${b.verified === true ? '<span class="badge" title="replayed by CI">verified</span>' : ''}</td>
+        <td class="attempts">best of ${num(r.attempts)}</td>
+        <td class="num">${fmt(spec.effortOf(b))}</td>
+      </tr>`;
+    }).join('');
+    return `<div class="table-wrap"><table><thead><tr>`
+      + `<th>#</th><th>player</th><th>${spec.track === 'model' ? 'model' : 'agent'}</th><th>harness</th>`
+      + `<th class="num">score</th><th>wire</th><th></th><th></th><th class="num">${spec.effort}</th>`
+      + `</tr></thead><tbody>${body}</tbody></table></div>`;
+  }
+
+  function renderBoards() {
+    const el = $('#boards');
+    if (!board) { el.hidden = true; el.innerHTML = ''; return; }
+    el.hidden = false;
+    el.innerHTML = BOARDS.map((spec) => {
+      const rows = Array.isArray(board.tracks[spec.track]) ? board.tracks[spec.track].filter((r) => r && r.best) : [];
+      return `<section class="panel"><h2>${esc(spec.title)}</h2><hr>${boardTable(spec, rows)}</section>`;
+    }).join('');
   }
 
   function renderCounter() {
@@ -574,6 +653,20 @@
     }, 4000);
   }
 
+  function copyJoin(btn) {
+    const text = $('#joinText').textContent || '';
+    const done = () => { btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = 'Copy'; }, 1500); };
+    const fallback = () => {
+      const range = document.createRange();
+      range.selectNodeContents($('#joinText'));
+      const sel = window.getSelection();
+      sel.removeAllRanges(); sel.addRange(range);
+      try { if (document.execCommand('copy')) done(); } catch { /* select-only fallback */ }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
+  }
+
   function startTicker() {
     const lines = dataLines();
     if (!lines.length) return;
@@ -587,6 +680,7 @@
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
     if (target.closest('#makeClip')) { makeClip(); return; }
+    if (target.closest('#copyJoin')) { copyJoin(target.closest('#copyJoin')); return; }
     if (target.closest('#convert')) { convertLeaderboard(); return; }
     if (target.closest('#resetClips')) {
       clicks = 0; saveClicks(); say('Paperclips reset. The models remember.');
@@ -606,7 +700,7 @@
   });
 
   init().catch((err) => {
-    showBanner(`could not load results.json (${err && err.message ? err.message : 'network error'}). Is the results server running?`);
+    showBanner(`could not load data (${err && err.message ? err.message : 'network error'}). Is the results server running?`);
     renderAll();
   });
 </script>

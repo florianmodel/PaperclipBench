@@ -65,3 +65,24 @@ export function snapshotStateKey(s: {
     Object.values(s.buildings),
   ]);
 }
+
+/**
+ * Deterministic, tick-based stall detection: tripped when the progress state
+ * key has not changed for `windowTicks` virtual ticks. Checked at every
+ * snapshot the session takes, so the verdict depends only on the simulation.
+ */
+export class TickStuckDetector {
+  private lastKey: string | null = null;
+  private lastChangeTick = 0;
+
+  constructor(private windowTicks: number) {}
+
+  push(stateKey: string, tick: number): boolean {
+    if (stateKey !== this.lastKey) {
+      this.lastKey = stateKey;
+      this.lastChangeTick = tick;
+      return false;
+    }
+    return tick - this.lastChangeTick >= this.windowTicks;
+  }
+}

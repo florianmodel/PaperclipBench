@@ -1,0 +1,14 @@
+{
+  "name": "@pb/board",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "board": "tsx scripts/build-board.ts",
+    "submit": "tsx scripts/submit.ts"
+  },
+  "dependencies": {
+    "@pb/score": "workspace:*",
+    "@pb/verify": "workspace:*"
+  }
+}

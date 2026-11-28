@@ -33,6 +33,15 @@ importers:
         specifier: ^3.23.8
         version: 3.25.76
 
+  packages/board:
+    dependencies:
+      '@pb/score':
+        specifier: workspace:*
+        version: link:../score
+      '@pb/verify':
+        specifier: workspace:*
+        version: link:../verify
+
   packages/env:
     dependencies:
       playwright:
@@ -74,6 +83,18 @@ importers:
       '@pb/env':
         specifier: workspace:*
         version: link:../env
+
+  packages/verify:
+    dependencies:
+      '@pb/env':
+        specifier: workspace:*
+        version: link:../env
+      '@pb/harnesses':
+        specifier: workspace:*
+        version: link:../harnesses
+      '@pb/score':
+        specifier: workspace:*
+        version: link:../score
 
 packages:
 

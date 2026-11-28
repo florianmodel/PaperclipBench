@@ -24,10 +24,10 @@ function fakeSummary(runId: string, primaryScore: number): RunSummary {
     condition: {
       configVersion: "v1-test",
       maxDecisions: 100,
-      env: { tickFactor: 20, cadenceTicks: 300, wakeupTriggers: [], checkpointEveryDecisions: 50, headless: true },
+      env: { cadenceTicks: 300, wakeCheckTicks: 25, stuckTicks: 6000, wakeupTriggers: [], checkpointEveryDecisions: 50, headless: true },
       caps: { maxLlmCalls: 10, maxTotalTokens: 1000, maxUsdEstimate: 1 },
       gameRevision: "game-1",
-      timingPolicy: "frozen-during-model-calls-v1",
+      timingPolicy: "virtual-clock-v1",
       agent: "test-agent",
       harness: "json",
       temperature: 0.2,

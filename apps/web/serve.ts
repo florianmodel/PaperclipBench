@@ -2,10 +2,12 @@ import { createServer } from "node:http";
 import { readFile, realpath, readdir } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
+import { buildBoard } from "../../packages/board/src/board.js";
 
 const WEB_DIR = path.resolve(import.meta.dirname);
 const ROOT = path.resolve(WEB_DIR, "../..");
 const RESULTS_DIR = path.join(ROOT, "results");
+const SUBMISSIONS_DIR = path.join(ROOT, "submissions");
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -64,21 +66,25 @@ async function newestAggregate(resultsDir: string): Promise<string | null> {
   return best?.body ?? null;
 }
 
-export function createResultsServer(options: { resultsDir?: string } = {}) {
+export function createResultsServer(options: { resultsDir?: string; submissionsDir?: string } = {}) {
   const resultsDir = options.resultsDir ?? RESULTS_DIR;
+  const submissionsDir = options.submissionsDir ?? SUBMISSIONS_DIR;
   return createServer(async (req, res) => {
     res.on("error", () => {});
     try {
       const url = (req.url ?? "/").split("?")[0] ?? "/";
       const rel = url === "/" || url === "/index.html"
         ? "/index.html"
-        : url === "/results.json" || url === "/observed.json" || url.startsWith("/runs/")
+        : url === "/results.json" || url === "/observed.json" || url === "/board.json" || url.startsWith("/runs/")
           ? url
           : null;
       if (!rel) { res.writeHead(404); res.end(); return; }
       let body: Buffer | string;
       if (rel === "/index.html") {
         body = await readFile(path.join(WEB_DIR, "index.html"));
+      } else if (rel === "/board.json") {
+        // Built on the fly from <repo>/submissions; read-only, never follows symlinked files.
+        body = JSON.stringify(await buildBoard({ submissionsDir }));
       } else if (rel === "/observed.json") {
         body = JSON.stringify(await discoverRuns(resultsDir));
       } else if (rel === "/results.json") {

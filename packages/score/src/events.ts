@@ -2,21 +2,36 @@
 // them to avoid a circular dependency (runner depends on score, not vice versa).
 export type RunEvent =
   | { t: "run_start"; tsWall: number; meta?: Record<string, unknown> }
-  | { t: "obs"; seq: number; ticks: number; trigger: string }
-  | { t: "llm_req"; seq: number; model: string }
+  | { t: "obs"; seq: number; ticks: number; clockMs: number; trigger: string; snapHash: string }
+  | { t: "llm_req"; seq: number; attempt: number; model: string; reqHash: string }
   | {
       t: "llm_resp";
       seq: number;
+      attempt: number;
       usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+      content: string;
+      toolCalls: unknown[] | null;
     }
   | { t: "accounting"; totals: RunEndTotals }
-  | { t: "action"; seq: number; result: string; detail: string; action?: unknown }
+  | {
+      t: "action";
+      seq: number;
+      ticks: number;
+      clockMs: number;
+      action: unknown;
+      result: string;
+      detail?: string;
+      source: ActionSource;
+      fromAttempt: number | null;
+    }
   | { t: "milestone"; id: string; ticks: number }
   | { t: "checkpoint"; ticks: number }
   | { t: "error"; message: string }
   | { t: "budget_exhausted"; usage: Record<string, number> }
   | { t: "stuck"; ticks: number }
-  | { t: "run_end"; reason: EndReason; ticks: number; totals: RunEndTotals };
+  | { t: "run_end"; reason: EndReason; ticks: number; clockMs: number; finalSnapHash: string; timerErrors?: number; totals: RunEndTotals };
+
+export type ActionSource = "llm" | "scripted" | "external" | "fallback_noop";
 
 export type EndReason = "endgame" | "max_decisions" | "stuck" | "budget_exhausted" | "crashed";
 

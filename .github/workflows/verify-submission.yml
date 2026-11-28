@@ -1,0 +1,117 @@
+name: Verify submission
+
+# SECURITY MODEL
+# - Trigger is `pull_request` (not pull_request_target): fork PRs get a read-only
+#   token and no secrets.
+# - Only the BASE commit is checked out. Nothing from the PR is ever checked out
+#   or executed; the three data files of the new folder are extracted with
+#   `git show` into a temp dir and treated as untrusted data.
+# - PR-controlled values (login, SHAs) reach scripts through env vars only.
+
+on:
+  pull_request:
+    paths:
+      - "submissions/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_LOGIN: ${{ github.event.pull_request.user.login }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch PR head commit (data only, never checked out)
+        # Fork heads are only reachable through the PR ref, not by bare SHA.
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head"
+          [ "$(git rev-parse refs/remotes/pr/head)" = "$HEAD_SHA" ] || { echo "::error::PR head moved during the run; re-run"; exit 1; }
+
+      - name: Check the change is exactly one new submission folder
+        id: shape
+        run: |
+          set -euo pipefail
+          bad() { echo "::error::$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+          git cat-file -e "$HEAD_SHA^{commit}" || bad "head commit not available"
+          changes="$(git diff --name-status --no-renames "$BASE_SHA...$HEAD_SHA")"
+          [ -n "$changes" ] || bad "no changes"
+          folder=""
+          while IFS=$'\t' read -r status file; do
+            [ "$status" = "A" ] || bad "only added files are allowed (got $status for $file)"
+            if [[ ! "$file" =~ ^submissions/(model|agent)/([A-Za-z0-9][A-Za-z0-9._-]{0,127})/(submission\.json|summary\.json|events\.jsonl\.gz)$ ]]; then
+              bad "unexpected path: $file"
+            fi
+            dir="$(dirname "$file")"
+            if [ -z "$folder" ]; then folder="$dir"; elif [ "$folder" != "$dir" ]; then bad "more than one folder changed"; fi
+            # size limits (blob sizes from the PR head object database)
+            size="$(git cat-file -s "$HEAD_SHA:$file")"
+            case "$file" in
+              *events.jsonl.gz) limit=5242880 ;;
+              *) limit=65536 ;;
+            esac
+            [ "$size" -le "$limit" ] || bad "$file is $size bytes, limit is $limit"
+            # symlinks and non-regular modes are refused
+            mode="$(git ls-tree "$HEAD_SHA" -- "$file" | cut -d' ' -f1)"
+            [ "$mode" = "100644" ] || bad "$file must be a regular file (mode $mode)"
+          done <<< "$changes"
+          if git cat-file -e "$BASE_SHA:$folder" 2>/dev/null; then bad "$folder already exists on the base branch"; fi
+          [ "$(echo "$changes" | wc -l | tr -d ' ')" = "3" ] || bad "a submission needs exactly submission.json, summary.json and events.jsonl.gz"
+          echo "folder=$folder" >> "$GITHUB_OUTPUT"
+
+      - name: Extract submission files from the PR head
+        env:
+          FOLDER: ${{ steps.shape.outputs.folder }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/submission/$(basename "$FOLDER")"
+          mkdir -p "$tmp"
+          for f in submission.json summary.json events.jsonl.gz; do
+            git show "$HEAD_SHA:$FOLDER/$f" > "$tmp/$f"
+          done
+          echo "SUBMISSION_DIR=$tmp" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Cache game files
+        uses: actions/cache@v4
+        with:
+          path: packages/env/game
+          key: game-${{ hashFiles('packages/env/scripts/fetch-game.ts', 'packages/env/src/**') }}
+      - run: pnpm setup:game
+      - run: pnpm -C packages/env exec playwright install --with-deps chromium
+
+      - name: Replay and verify
+        run: |
+          # Actions runs steps with -e; turn it off so a rejection still writes the report.
+          set +e
+          set -o pipefail
+          pnpm verify "$SUBMISSION_DIR" --github="$PR_LOGIN" 2>&1 | tee "$RUNNER_TEMP/verify.txt"
+          status=${PIPESTATUS[0]}
+          {
+            echo "### Submission verification"
+            echo '```'
+            cat "$RUNNER_TEMP/verify.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

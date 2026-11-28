@@ -37,10 +37,11 @@ const cfg = {
 
 function fakeEnv() {
   const events: string[] = [];
+  let ticks = 0;
   const snapshot = { ...snapFixture, projects: [...snapFixture.projects], actions: [...snapFixture.actions] };
   const e = {
-    pause: vi.fn(async () => { events.push("pause"); }),
-    resume: vi.fn(async () => { events.push("resume"); }),
+    advanceTicks: vi.fn(async (n: number) => { ticks += n; events.push("advance"); }),
+    clock: vi.fn(async () => ({ nowMs: ticks * 10, timerErrors: 0 })),
     snapshot: vi.fn(async () => { events.push("snapshot"); return snapshot; }),
     execute: vi.fn(async () => { events.push("execute"); return { ok: true, detail: "ok" }; }),
     newRun: vi.fn(async () => { events.push("newRun"); }),
@@ -60,30 +61,67 @@ describe("runner model-time and recovery contracts", () => {
     mocks.complete.mockResolvedValue({ content: '{"type":"make_clips","n":1}', usage: { prompt_tokens: 1, completion_tokens: 1 } });
   });
 
-  it("pauses before inference and resumes after action execution", async () => {
+  it("never advances game time while waiting on the provider", async () => {
     const f = fakeEnv();
-    mocks.env = f.e;
     mocks.create.mockResolvedValue(f.e);
     mocks.complete.mockImplementation(async () => {
-      expect(f.events).toContain("pause");
-      expect(f.events).not.toContain("resume");
       f.events.push("provider");
       return { content: '{"type":"noop"}', usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
     });
-    await runEntry(entry, cfg, mkdtempSync(path.join(tmpdir(), "paperclip-runner-")), { agent: "llm", apiKey: "test" });
-    expect(f.events.indexOf("pause")).toBeLessThan(f.events.indexOf("snapshot"));
-    expect(f.events.indexOf("resume")).toBeGreaterThan(f.events.indexOf("execute"));
+    const timed = { ...cfg, maxDecisions: 2, env: { ...cfg.env, cadenceTicks: 100, wakeCheckTicks: 25 } };
+    await runEntry(entry, timed, mkdtempSync(path.join(tmpdir(), "paperclip-runner-")), { agent: "llm", apiKey: "test" });
+    const firstProvider = f.events.indexOf("provider");
+    expect(f.events.slice(0, firstProvider)).not.toContain("advance");
+    // cadence 100 in chunks of 25 after each decision, the final one included
+    expect(f.e.advanceTicks.mock.calls.map((c: number[]) => c[0])).toEqual([25, 25, 25, 25, 25, 25, 25, 25]);
   });
 
-  it("resumes when inference fails", async () => {
+  it("logs schema-2 events with matching seq/ticks/clockMs on obs and action", async () => {
     const f = fakeEnv();
-    mocks.env = f.e;
+    mocks.create.mockResolvedValue(f.e);
+    const timed = { ...cfg, maxDecisions: 2, env: { ...cfg.env, cadenceTicks: 50 } };
+    const root = mkdtempSync(path.join(tmpdir(), "paperclip-runner-"));
+    const result = await runEntry(entry, timed, root, { agent: "llm", apiKey: "test" });
+    const file = path.join(root, "runs", result.runId, `${result.runId}.jsonl`);
+    const ev = (await readFile(file, "utf8")).split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    expect(ev[0].meta).toMatchObject({ eventSchema: 2, agent: "llm" });
+    const obs = ev.filter((e) => e.t === "obs");
+    const act = ev.filter((e) => e.t === "action");
+    expect(obs).toHaveLength(2);
+    expect(act).toHaveLength(2);
+    for (let i = 0; i < 2; i++) {
+      expect(act[i]).toMatchObject({ seq: obs[i].seq, ticks: obs[i].ticks, clockMs: obs[i].clockMs, source: "llm", fromAttempt: 0 });
+      expect(obs[i].snapHash).toMatch(/^[0-9a-f]{64}$/);
+    }
+    expect(obs[1].clockMs).toBe(500);
+    const req = ev.find((e) => e.t === "llm_req");
+    expect(req).toMatchObject({ attempt: 0 });
+    expect(req.reqHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(ev.find((e) => e.t === "llm_resp")).toMatchObject({ attempt: 0, content: '{"type":"make_clips","n":1}', toolCalls: null });
+    const end = ev[ev.length - 1];
+    // the final decision still gets its cadence, so the run ends one cadence later
+    expect(end).toMatchObject({ t: "run_end", clockMs: 1000 });
+    expect(end.finalSnapHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("marks a decision without a valid reply as fallback_noop", async () => {
+    const f = fakeEnv();
+    mocks.create.mockResolvedValue(f.e);
+    mocks.complete.mockResolvedValue({ content: "garbage", usage: { prompt_tokens: 1, completion_tokens: 1 } });
+    const root = mkdtempSync(path.join(tmpdir(), "paperclip-runner-"));
+    const result = await runEntry(entry, cfg, root, { agent: "llm", apiKey: "test" });
+    const file = path.join(root, "runs", result.runId, `${result.runId}.jsonl`);
+    const act = (await readFile(file, "utf8")).split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((e) => e.t === "action");
+    expect(act).toMatchObject({ source: "fallback_noop", fromAttempt: null, action: { type: "noop" } });
+  });
+
+  it("closes the environment when inference fails", async () => {
+    const f = fakeEnv();
     mocks.create.mockResolvedValue(f.e);
     mocks.complete.mockRejectedValue(new Error("provider down"));
     const result = await runEntry(entry, cfg, mkdtempSync(path.join(tmpdir(), "paperclip-runner-")), { agent: "llm", apiKey: "test" });
     expect(result.status).toBe("crashed");
-    expect(f.events).toContain("pause");
-    expect(f.events.indexOf("resume")).toBeGreaterThan(f.events.indexOf("pause"));
+    expect(f.e.close).toHaveBeenCalled();
   });
 
   it("uses the reply of the last allowed call and completes cleanly", async () => {
@@ -150,7 +188,7 @@ describe("runner model-time and recovery contracts", () => {
       configVersion: cfg.configVersion,
       maxDecisions: cfg.maxDecisions,
       gameRevision: "test-revision",
-      timingPolicy: "pause-during-model-calls-v1",
+      timingPolicy: "virtual-clock-v1",
       agent: "llm",
       harness: "json",
       temperature: TEMPERATURE,
@@ -175,7 +213,7 @@ describe("runner model-time and recovery contracts", () => {
         env: cfg.env,
         caps: cfg.caps,
         gameRevision: "test-revision",
-        timingPolicy: "pause-during-model-calls-v1",
+        timingPolicy: "virtual-clock-v1",
         agent: "llm",
         harness: "json",
         temperature: TEMPERATURE,

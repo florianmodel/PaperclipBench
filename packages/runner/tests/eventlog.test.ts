@@ -14,8 +14,8 @@ describe("EventLog", () => {
       const events: RunEvent[] = [
         { t: "run_start", tsWall: 1, meta: { agent: "scripted" } },
         { t: "milestone", id: "first_clip", ticks: 42 },
-        { t: "action", seq: 1, result: "ok", detail: "", action: { type: "noop" } },
-        { t: "run_end", reason: "max_decisions", ticks: 100, totals: { decisions: 1 } },
+        { t: "action", seq: 1, ticks: 0, clockMs: 0, result: "ok", detail: "", action: { type: "noop" }, source: "scripted", fromAttempt: null },
+        { t: "run_end", reason: "max_decisions", ticks: 100, clockMs: 1000, finalSnapHash: "h", totals: { decisions: 1 } },
       ];
       for (const e of events) log.append(e);
       await log.flush();
@@ -33,9 +33,9 @@ describe("EventLog", () => {
     const dir = await mkdtemp(path.join(tmpdir(), "pb-eventlog-"));
     try {
       const log = new EventLog(dir, "r1");
-      log.append({ t: "obs", seq: 1, ticks: 1, trigger: "cadence" });
+      log.append({ t: "obs", seq: 1, ticks: 1, clockMs: 10, trigger: "cadence", snapHash: "a" });
       await log.flush();
-      log.append({ t: "obs", seq: 2, ticks: 2, trigger: "wait" });
+      log.append({ t: "obs", seq: 2, ticks: 2, clockMs: 20, trigger: "wakeup", snapHash: "b" });
       await log.flush();
       const lines = await log.readAll();
       expect(lines).toHaveLength(2);
@@ -92,7 +92,7 @@ describe("carriedTotals", () => {
   it("recovers a provider call durably recorded before an interrupted response", () => {
     const lines = [
       JSON.stringify({ t: "accounting", totals: { decisions: 2, calls: 2, promptTokens: 10, completionTokens: 4, usdEstimate: 0.2 } }),
-      JSON.stringify({ t: "llm_req", seq: 3, model: "test" }),
+      JSON.stringify({ t: "llm_req", seq: 3, attempt: 0, model: "test", reqHash: "x" }),
     ];
     expect(carriedTotals(lines)).toEqual({
       decisions: 2, calls: 3, promptTokens: 10, completionTokens: 4, usdEstimate: 0.2,

@@ -122,3 +122,46 @@ describe("/results.json fallback", () => {
     expect((await fetchJson(dir, "/runs/%2e%2e/%2e%2e/etc/passwd")).status).toBe(404);
   });
 });
+
+describe("/board.json", () => {
+  async function fetchBoard(submissionsDir: string) {
+    const srv = createResultsServer({ resultsDir: tmp("paperclip-web-"), submissionsDir });
+    await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+    try {
+      const { port } = srv.address() as AddressInfo;
+      const res = await fetch(`http://127.0.0.1:${port}/board.json`);
+      return { status: res.status, body: await res.json() as any };
+    } finally {
+      srv.close();
+    }
+  }
+
+  it("builds the board from submissions on the fly", async () => {
+    const dir = tmp("paperclip-subs-");
+    const run = path.join(dir, "model", "r1");
+    putJson(path.join(run, "submission.json"), { schema: 1, track: "model", github: "alice", runId: "r1", model: "m", harness: "narrated", seed: 1, submittedAt: "t" });
+    putJson(path.join(run, "summary.json"), { primaryScore: 42, tokens: { prompt: 1, completion: 2 } });
+    const { status, body } = await fetchBoard(dir);
+    expect(status).toBe(200);
+    expect(body.tracks.model[0].best).toMatchObject({ github: "alice", score: 42, tokens: 3 });
+    expect(body.tracks.agent).toEqual([]);
+  });
+
+  it("returns an empty board when there are no submissions", async () => {
+    const { status, body } = await fetchBoard(path.join(tmp("paperclip-subs-"), "missing"));
+    expect(status).toBe(200);
+    expect(body.tracks).toEqual({ model: [], agent: [] });
+  });
+
+  it("does not follow symlinked submission files", async () => {
+    const dir = tmp("paperclip-subs-");
+    const outside = tmp("paperclip-subs-outside-");
+    putJson(path.join(outside, "submission.json"), { schema: 1, track: "model", github: "evil", runId: "r1", model: "m", harness: "h" });
+    const run = path.join(dir, "model", "r1");
+    mkdirSync(run, { recursive: true });
+    symlinkSync(path.join(outside, "submission.json"), path.join(run, "submission.json"));
+    putJson(path.join(run, "summary.json"), { primaryScore: 1 });
+    const { body } = await fetchBoard(dir);
+    expect(body.tracks.model).toEqual([]);
+  });
+});
