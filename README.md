@@ -29,11 +29,12 @@ A milestone-ladder composite score (0–1000 base points) plus a clip bonus:
 
 The fairness contract every run is held to:
 
-- **Vanilla game mirror, self-hosted.** A stock copy of Universal Paperclips is fetched once via `pnpm setup:game` from an immutable upstream commit and served locally by the harness; the installed revision is recorded in `packages/env/game/REVISION`.
+- **Vanilla game mirror, self-hosted.** A stock copy of Universal Paperclips is fetched once via `pnpm setup:game` from a pinned commit of a third-party GitHub mirror ([`jgmize/paperclips`](https://github.com/jgmize/paperclips)) and served locally by the harness. The game files' sha256 is pinned too: setup refuses a download that doesn't match, and runs refuse an installed copy whose files were edited.
 - **Tick-rate patch honoring `tickFactor`.** The game loop is patched so simulated ticks advance at a controlled rate: multi-fire timers get compensation and single-fire paths use one `setTimeout`, preserving the configured timer acceleration. Game timers pause before model observations and remain paused through model calls, retries, and action execution; provider latency contributes no simulated time. Host scheduling can still affect timer cadence, so this is not a claim of bit-for-bit deterministic replay.
-- **Identical action vocabulary & observation harnesses for all models.** Every model sees the same snapshots (`json` or `narrated`) and can take only the same whitelisted actions.
-- **Decision cadence + wakeups.** Decisions happen on a fixed tick cadence (default every 300 ticks), plus additive wakeup triggers (`new_project_visible`, `stage_change`, `wire_exhausted`).
-- **Per-run caps.** Default limits: 400 decisions, 400 LLM calls, 2M total tokens, $10 estimated spend.
+- **Identical action vocabulary & observation harnesses for all models.** Within a harness, every model sees the same snapshot content (including the result of its previous action) and can take only the same whitelisted actions. Harnesses differ only in format.
+- **Decision cadence + wakeups.** Decisions happen on a fixed tick cadence (default every 300 ticks, checked every 20 ms of wall time), plus additive wakeup triggers (`new_project_visible`, `stage_change`, `wire_exhausted`).
+- **Per-run caps.** Default limits: 400 decisions, 1,200 LLM calls (always 3 × the decision budget, so reply-repair retries don't eat into decisions), 2M total tokens, $10 estimated spend. The cap is checked before each call, so the last allowed reply is always used.
+- **Fixed sampling.** Every request uses temperature 0.2 and `max_tokens` 4096.
 - **Scripted-bot gate as environment proof.** The scripted integration gate must reach stage 2 before model runs are trusted. It fails if the game mirror is missing. This verifies the stage-1 path, not full-game completion; later stages need separate validation before making full-game claims.
 
 ## Setup
@@ -76,6 +77,18 @@ pnpm bench --model=<slug> --harness=json --seeds=1,2,3
 pnpm bench --model=opencode/kimi-k2.6 --provider=opencode --harness=json
 ```
 
+`pnpm bench` flags (all `--name=value`):
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--model` | `openai/gpt-4o-mini` | Registry slug, see `packages/agents/src/registry.ts` |
+| `--harness` | `narrated` | `narrated`, `json` or `tools` |
+| `--seeds` | `1` | Comma-separated game RNG seeds; one run per seed |
+| `--max` | `400` | Decision budget per run |
+| `--agent` | `llm` | `llm`, or `scripted` for the free deterministic bot |
+| `--provider` | from registry | `openrouter` or `opencode` |
+| `--results` | `results/` | Results root directory |
+
 ## Providers
 
 Two OpenAI-compatible gateways are supported; pick with `--provider`:
@@ -105,7 +118,7 @@ Edit `MODEL_REGISTRY` in [`packages/agents/src/registry.ts`](packages/agents/src
 
 Each run writes an event log (`<run_id>.jsonl`), periodic `checkpoint.json`, and a final `summary.json` under `results/runs/<run_id>/`. Completed runs are cached. Interrupted, crashed, or invalid run directories are never automatically resumed: checkpoints omit full random, timer, and conversation state. Preserve the artifacts and review prior spending before an explicitly planned retry in a fresh results root. Run IDs include the new timing policy, so old results are not reused.
 
-Summaries record the effective environment, caps, decision budget, game revision, harness, agent type, and timing policy. Aggregation accepts one matching condition cohort and refuses to mix incompatible runs; legacy summaries without provenance are excluded and counted.
+Summaries record the effective environment, caps, decision budget, game revision, harness, agent type, timing policy, sampling settings (temperature, `max_tokens`, repair limit) and a hash of the harness prompt. Aggregation accepts one matching condition cohort and refuses to mix incompatible runs. Legacy summaries without full provenance and `crashed` runs (infrastructure failures, not model results) are excluded and counted under `excluded` in `results.json`.
 
 For a dedicated results root containing one cohort:
 
@@ -131,11 +144,11 @@ Use an absolute results path because the package command runs from `packages/sco
 pnpm web        # serves apps/web + results/ at http://127.0.0.1:4173
 ```
 
-`results/results.json` is the single data artifact (leaderboard rows sorted by score, then tokens, then ticks). The page is dependency-free static HTML - deployable to any static host alongside a committed results.json.
+`results/results.json` is the single data artifact (leaderboard rows sorted by score, then tokens, then ticks); the ranking and headline numbers come only from it. When served by `pnpm web`, an extra unranked list of every run found under `results/` is shown too. The page is dependency-free static HTML using relative paths, deployable to any static host (or sub-path) next to a committed `results.json`.
 
 ### Cheap / free models
 
-Free (`:free`) OpenRouter slugs are registered with $0 pricing (`openrouter/free`, `z-ai/glm-5.2:free`, `nvidia/nemotron-3-super-120b-a12b:free`). They are rate-limited (20 req/min; 50 req/day, or 1,000/day after a one-time $10 credit purchase) - use small budgets:
+`openrouter/free` is registered with $0 pricing. It is a router that picks a free model per request, so use it for pipeline checks only, not for leaderboard results. Free (`:free`) slugs are rate-limited (20 req/min; 50 req/day, or 1,000/day after a one-time $10 credit purchase) - use small budgets:
 
 ```bash
 pnpm bench --model=openrouter/free --harness=narrated --max=40
@@ -154,5 +167,6 @@ See [the execution plan](docs/benchmark-execution-plan.md) for setup, gates, iso
 ## Known limitations
 
 - Text-only observation harnesses in v1; no vision.
-- With an honest-payout economy, full-game completion is rare without strong play — most runs will land mid-ladder under the default caps.
+- Under the default 400-decision budget, LLM runs observed so far stop around `projects_open`; stage 2 needs far more decisions. Until the budget is raised, scores mostly reflect the clip bonus, which tops out at 100k clips.
+- The game comes from a third-party mirror; if it disappears, reproduction needs another copy that matches the pinned content hash.
 - Registry prices are estimates; treat USD figures as approximate.

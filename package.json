@@ -1,5 +1,12 @@
 {
   "name": "paperclipbench",
+  "version": "0.1.0",
+  "description": "A reproducible benchmark for how effectively LLM agents play Universal Paperclips",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/florianmodel/PaperclipBench.git"
+  },
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.22.0",
@@ -16,7 +23,7 @@
     "web": "tsx apps/web/serve.ts"
   },
   "devDependencies": {
-    "@types/node": "^20.14.0",
+    "@types/node": "^22.20.7",
     "tsx": "^4.19.0",
     "typescript": "^5.5.0",
     "vitest": "^2.0.0",
