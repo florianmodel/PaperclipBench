@@ -19,6 +19,10 @@ export interface CompleteResult {
   usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
 }
 
+export const DEFAULT_TEMPERATURE = 0.2;
+export const DEFAULT_MAX_TOKENS = 4096;
+const DEFAULT_TIMEOUT_MS = 120_000;
+
 const OPENROUTER_API = "https://openrouter.ai/api/v1/chat/completions";
 
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503]);
@@ -30,7 +34,7 @@ const waitMs = (base: number, attempt: number): number =>
 
 export class OpenRouterClient {
   constructor(
-    private opts: { apiKey: string; baseBackoffMs?: number; fetchImpl?: typeof fetch; baseUrl?: string },
+    private opts: { apiKey: string; baseBackoffMs?: number; fetchImpl?: typeof fetch; baseUrl?: string; timeoutMs?: number },
   ) {}
 
   private async post(body: unknown): Promise<Response> {
@@ -42,6 +46,7 @@ export class OpenRouterClient {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
   }
 
@@ -50,13 +55,22 @@ export class OpenRouterClient {
     let attempt = 0;
     for (;;) {
       attempt++;
-      const res = await this.post({
+      let res: Response;
+      try {
+        res = await this.post({
         model: req.model,
         messages: req.messages,
         ...(req.tools?.length ? { tools: req.tools, tool_choice: "auto" } : {}),
-        temperature: req.temperature ?? 0.2,
-        max_tokens: req.maxTokens ?? 1024,
-      });
+        temperature: req.temperature ?? DEFAULT_TEMPERATURE,
+        max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
+        });
+      } catch (e) {
+        if (attempt >= 3) {
+          throw new Error(`openrouter request failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        await new Promise((r) => setTimeout(r, waitMs(backoff, attempt)));
+        continue;
+      }
       if (res.ok) {
         let j: {
           choices?: Array<{
@@ -78,12 +92,15 @@ export class OpenRouterClient {
           continue;
         }
         const msg = j.choices?.[0]?.message;
+        if (!j.usage) {
+          throw new Error("openrouter response missing usage; cannot account tokens against caps");
+        }
         return {
           content: msg?.content ?? "",
           toolCalls:
             msg?.tool_calls?.map((t) => ({ name: t.function.name, args: t.function.arguments })) ??
             null,
-          usage: j.usage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+          usage: j.usage,
         };
       }
       const txt = await res.text().catch(() => "");

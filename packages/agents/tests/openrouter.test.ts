@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { OpenRouterClient } from "../src/openrouter.js";
+import { OpenRouterClient, DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE } from "../src/openrouter.js";
 import { CapsAccountant } from "../src/caps.js";
 import { getModel, resolveModelRoute } from "../src/registry.js";
 import type { CapsConfig } from "@pb/env";
@@ -59,7 +59,9 @@ describe("OpenRouterClient", () => {
     const body = JSON.parse(init.body as string);
     expect(body.model).toBe("openai/gpt-4o-mini");
     expect(body.temperature).toBe(0.2);
-    expect(body.max_tokens).toBe(1024);
+    expect(body.max_tokens).toBe(DEFAULT_MAX_TOKENS);
+    expect(body.temperature).toBe(DEFAULT_TEMPERATURE);
+    expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(body.tools).toBeUndefined();
   });
 
@@ -130,6 +132,43 @@ describe("OpenRouterClient", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
+  it("retries thrown fetch errors then succeeds", async () => {
+    fetchImpl
+      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockResolvedValueOnce(
+        okResponse({
+          choices: [{ message: { role: "assistant", content: "ok" } }],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        }),
+      );
+    const res = await makeClient().complete({ model: "m", messages: [] });
+    expect(res.content).toBe("ok");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("throws after 3 persistent fetch errors (e.g. timeouts)", async () => {
+    fetchImpl.mockRejectedValue(new DOMException("timed out", "TimeoutError"));
+    await expect(makeClient().complete({ model: "m", messages: [] })).rejects.toThrow(/failed.*timed out/i);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it("passes a timeout signal that aborts after timeoutMs", async () => {
+    fetchImpl.mockResolvedValue(
+      okResponse({ choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }),
+    );
+    const c = new OpenRouterClient({ apiKey: "k", timeoutMs: 5, fetchImpl: fetchImpl as unknown as typeof fetch });
+    await c.complete({ model: "m", messages: [] });
+    const signal = (fetchImpl.mock.calls[0] as [string, RequestInit])[1].signal as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("throws when usage is missing instead of reporting 0 tokens", async () => {
+    fetchImpl.mockResolvedValue(okResponse({ choices: [{ message: { role: "assistant", content: "hi" } }] }));
+    await expect(makeClient().complete({ model: "m", messages: [] })).rejects.toThrow(/missing usage/i);
+  });
+
   it("maps tool_calls to {name,args} array", async () => {
     fetchImpl.mockResolvedValue(
       okResponse({
@@ -173,6 +212,8 @@ describe("CapsAccountant", () => {
     expect(caps.used.calls).toBe(2);
     expect(caps.exceeded()).toBe(false);
     caps.recordUsage(GPT, 1, 1);
+    expect(caps.exceeded()).toBe(false); // 3 of 3 calls allowed
+    caps.recordUsage(GPT, 1, 1);
     expect(caps.exceeded()).toBe(true);
   });
   it("accumulates tokens and usd correctly for a known model", () => {
@@ -193,12 +234,13 @@ describe("CapsAccountant", () => {
 
   it.each([
     ["maxLlmCalls", { maxLlmCalls: 2, maxTotalTokens: BIG, maxUsdEstimate: BIG }],
-    ["maxTotalTokens", { maxLlmCalls: BIG, maxTotalTokens: 45, maxUsdEstimate: BIG }],
-    ["maxUsdEstimate", { maxLlmCalls: BIG, maxTotalTokens: BIG, maxUsdEstimate: 15e-6 }],
+    ["maxTotalTokens", { maxLlmCalls: BIG, maxTotalTokens: 60, maxUsdEstimate: BIG }],
+    ["maxUsdEstimate", { maxLlmCalls: BIG, maxTotalTokens: BIG, maxUsdEstimate: 22.5e-6 }],
   ] as Array<[string, CapsConfig]>)("exceeded() trips on %s individually", (_name, limits) => {
     const caps = new CapsAccountant(limits);
     caps.recordUsage(GPT, 15, 15); // 30 tokens, 11.25e-6 usd per call
-    expect(caps.exceeded()).toBe(false);
+    caps.recordUsage(GPT, 15, 15);
+    expect(caps.exceeded()).toBe(false); // at (not over) the limit
     caps.recordUsage(GPT, 15, 15);
     expect(caps.exceeded()).toBe(true);
   });

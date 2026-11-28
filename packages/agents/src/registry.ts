@@ -39,7 +39,7 @@ export interface ModelInfo {
   provider: ProviderId;
 }
 
-// Prices are planning-time estimates — re-verify against openrouter.ai before sweeps.
+// Prices are planning-time estimates (refreshed 2026-11-28 from openrouter.ai/api/v1/models) — re-verify before sweeps.
 export const MODEL_REGISTRY: Record<string, ModelInfo> = {
   "openai/gpt-4o-mini": {
     slug: "openai/gpt-4o-mini",
@@ -49,54 +49,40 @@ export const MODEL_REGISTRY: Record<string, ModelInfo> = {
     usdPerMTokIn: 0.15,
     usdPerMTokOut: 0.6,
   },
-  "anthropic/claude-3.5-haiku": {
-    slug: "anthropic/claude-3.5-haiku",
-    provider: "openrouter",
-    label: "Claude 3.5 Haiku",
-    ctxTokens: 200_000,
-    usdPerMTokIn: 0.8,
-    usdPerMTokOut: 4,
-  },
-  "google/gemini-flash-1.5": {
-    slug: "google/gemini-flash-1.5",
-    provider: "openrouter",
-    label: "Gemini Flash 1.5",
-    ctxTokens: 1_000_000,
-    usdPerMTokIn: 0.075,
-    usdPerMTokOut: 0.3,
-  },
   "deepseek/deepseek-chat": {
     slug: "deepseek/deepseek-chat",
     provider: "openrouter",
     label: "DeepSeek V3",
-    ctxTokens: 64_000,
-    usdPerMTokIn: 0.14,
-    usdPerMTokOut: 0.28,
+    ctxTokens: 163_840,
+    usdPerMTokIn: 0.2574,
+    usdPerMTokOut: 1.0287,
+  },
+  "meta/muse-spark-1.3-contributor": {
+    slug: "meta/muse-spark-1.3-contributor",
+    provider: "openrouter",
+    label: "Muse Spark 1.3 Contributor",
+    ctxTokens: 1_048_576,
+    usdPerMTokIn: 0.1,
+    usdPerMTokOut: 0.2,
+  },
+  "qwen/qwen3.7-flash": {
+    slug: "qwen/qwen3.7-flash",
+    provider: "openrouter",
+    label: "Qwen 3.7 Flash",
+    ctxTokens: 1_000_000,
+    usdPerMTokIn: 0.03,
+    usdPerMTokOut: 0.13,
   },
   // Free (`:free`) slugs cost $0 but are rate-limited by OpenRouter
   // (20 req/min; 50 req/day, or 1,000/day once $10 in credits has ever been
   // purchased) - use small --max budgets with them.
+  // NOTE: a router, not a fixed model (the backing model varies per request);
+  // not leaderboard-eligible.
   "openrouter/free": {
     slug: "openrouter/free",
     provider: "openrouter",
     label: "Free auto-router",
     ctxTokens: 200_000,
-    usdPerMTokIn: 0,
-    usdPerMTokOut: 0,
-  },
-  "z-ai/glm-5.2:free": {
-    slug: "z-ai/glm-5.2:free",
-    provider: "openrouter",
-    label: "GLM 5.2 (free)",
-    ctxTokens: 256_000,
-    usdPerMTokIn: 0,
-    usdPerMTokOut: 0,
-  },
-  "nvidia/nemotron-3-super-120b-a12b:free": {
-    slug: "nvidia/nemotron-3-super-120b-a12b:free",
-    provider: "openrouter",
-    label: "Nemotron 3 Super (free)",
-    ctxTokens: 262_144,
     usdPerMTokIn: 0,
     usdPerMTokOut: 0,
   },

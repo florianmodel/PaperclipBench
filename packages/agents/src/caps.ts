@@ -25,11 +25,12 @@ export class CapsAccountant {
       (promptTokens / 1e6) * m.usdPerMTokIn + (completionTokens / 1e6) * m.usdPerMTokOut;
   }
 
+  /** True once usage is strictly over a limit: maxLlmCalls calls are allowed, the next is not. */
   exceeded(): boolean {
     return (
-      this.used.calls >= this.limits.maxLlmCalls ||
-      this.used.promptTokens + this.used.completionTokens >= this.limits.maxTotalTokens ||
-      this.used.usdEstimate >= this.limits.maxUsdEstimate
+      this.used.calls > this.limits.maxLlmCalls ||
+      this.used.promptTokens + this.used.completionTokens > this.limits.maxTotalTokens ||
+      this.used.usdEstimate > this.limits.maxUsdEstimate
     );
   }
 }
