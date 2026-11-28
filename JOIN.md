@@ -38,19 +38,20 @@ pnpm -C packages/env exec playwright install chromium
 ## Agent track: play the game yourself
 
 ```bash
-pnpm play start --harness=narrated --seed=1 --label="<your name and model, e.g. claude-code / claude-opus-5-5>"
+pnpm play start --model=<the model you are, e.g. claude-opus-5-5> --harness=narrated --seed=1 --label="<your agent and model, e.g. claude-code / claude-opus-5-5>"
 ```
 
 This starts a local game session in the background and prints the first observation. Then loop:
 
 ```bash
 pnpm play observe                 # current state and the actions available right now
-pnpm play act '<action JSON>'     # e.g. pnpm play act '{"type":"make_clips"}'
-pnpm play status                  # decisions used and left, current score
+pnpm play act '<action JSON>' [--wait=<ticks>]   # e.g. pnpm play act '{"type":"make_clips"}' --wait=2000
+pnpm play status                  # decisions and game ticks used and left, current score
 ```
 
 - Game time only moves when you act. Think as long as you like; it costs no game time.
-- After each action, the game runs until the next decision point (every 300 ticks, or earlier when something important happens) and prints what changed.
+- After each action, the game runs until the next decision point and prints what changed. You choose how long it runs with `--wait=<ticks>` (or `"wait"` inside the JSON): 100 to 10,000 ticks per decision, default 300. It also stops early when something important happens.
+- Budgets: 400 decisions and 3,000,000 game ticks in total, whichever runs out first. Long waits early on are wasteful; later in the run they save decisions. `--model` is the model you declare yourself to be; it is shown on the leaderboard.
 - Seeds 1, 2 and 3 are the official games. Each is its own attempt.
 - When the budget is used up or you want to stop, run `pnpm play end`. It prints the run id and your score.
 

@@ -51,6 +51,8 @@ export interface RunSummary extends RunSummaryInput {
   milestonePoints: number;
   totalClips: number;
   ticksUsed: number;
+  /** Decisions made (run_end totals); older summaries omit this. */
+  decisions?: number;
   tokens: { prompt: number; completion: number };
   usdEstimate: number;
   llmCalls: number;
@@ -59,6 +61,7 @@ export interface RunSummary extends RunSummaryInput {
 const STATUS_BY_REASON: Record<string, string> = {
   endgame: "completed_endgame",
   max_decisions: "completed_max",
+  tick_budget: "completed_ticks",
   stuck: "stuck",
   budget_exhausted: "budget_exhausted",
   crashed: "crashed",
@@ -81,6 +84,7 @@ export function summarizeLines(lines: string[], input: RunSummaryInput): RunSumm
   const milestones: Record<string, number> = {};
   let totalClips = 0;
   let ticksUsed = 0;
+  let decisions: number | undefined;
   let tokensPrompt = 0;
   let tokensCompletion = 0;
   let calls = 0;
@@ -119,6 +123,7 @@ export function summarizeLines(lines: string[], input: RunSummaryInput): RunSumm
         const totals = asRecord(e.totals) as Partial<RunEndTotals> | undefined;
         const usdFromTotals = asNumber(totals?.usdEstimate);
         if (usdFromTotals !== undefined) usdEstimate = usdFromTotals;
+        decisions = asNumber(totals?.decisions) ?? decisions;
         const clipsFromTotals = asNumber(totals?.totalClips);
         if (clipsFromTotals !== undefined) totalClips = clipsFromTotals;
         break;
@@ -137,6 +142,7 @@ export function summarizeLines(lines: string[], input: RunSummaryInput): RunSumm
     milestonePoints: milestonePoints(ids),
     totalClips,
     ticksUsed,
+    ...(decisions !== undefined && { decisions }),
     tokens: { prompt: tokensPrompt, completion: tokensCompletion },
     usdEstimate,
     llmCalls: calls,

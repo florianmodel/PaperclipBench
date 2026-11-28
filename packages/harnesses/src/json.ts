@@ -1,15 +1,16 @@
 import { ActionSchema, stageOf, type Snapshot } from "@pb/env";
-import { compactSnapshot } from "./shared.js";
-import type { Harness, LastAction, ParseResult } from "./types.js";
+import { budgetLine, compactSnapshot, splitWait, waitRules } from "./shared.js";
+import type { Budget, Harness, LastAction, ParseResult } from "./types.js";
 
 export class JsonHarness implements Harness {
   id = "json" as const;
   systemPrompt(): string {
-    return `You control an AI maximizing paperclip production (Universal Paperclips). You receive a JSON observation. Respond with EXACTLY one JSON object describing one action, chosen from "actions[].id" (use {"type": "<id>", ...params}); params: make_clips takes n:int; buy_project takes id:string; raise_probe_stat/lower_probe_stat take stat in speed|nav|rep|haz|fac|harv|wire|combat; raise_price/lower_price take optional n:int clicks; pick_strat takes strat:int 0..9 when offered. No prose.`;
+    return `You control an AI maximizing paperclip production (Universal Paperclips). You receive a JSON observation. Respond with EXACTLY one JSON object describing one action, chosen from "actions[].id" (use {"type": "<id>", ...params}); params: make_clips takes n:int; buy_project takes id:string; raise_probe_stat/lower_probe_stat take stat in speed|nav|rep|haz|fac|harv|wire|combat; raise_price/lower_price take optional n:int clicks; pick_strat takes strat:int 0..9 when offered. ${waitRules('Optionally add a top-level "wait" number (game ticks) to the same object, e.g. {"type":"buy_wire","wait":2000}.')} No prose.`;
   }
-  render(s: Snapshot, last?: LastAction | null): string {
+  render(s: Snapshot, last?: LastAction | null, budget?: Budget): string {
     const obs: Record<string, unknown> = {
       tick: s.ticks,
+      ...(budget && { budget }),
       stage: stageOf(s),
       resources: {
         totalClips: s.totalClips,
@@ -60,9 +61,11 @@ export class JsonHarness implements Harness {
     } catch {
       return { ok: false, error: "no JSON object could be parsed from reply" };
     }
-    const r = ActionSchema.safeParse(obj);
+    const w = splitWait(obj);
+    if (w.error) return { ok: false, error: w.error };
+    const r = ActionSchema.safeParse(w.rest);
     return r.success
-      ? { ok: true, action: r.data }
+      ? { ok: true, action: r.data, ...(w.waitTicks !== undefined && { waitTicks: w.waitTicks }) }
       : { ok: false, error: `action failed schema validation` };
   }
 }

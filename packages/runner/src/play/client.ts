@@ -5,7 +5,7 @@ import path from "node:path";
 import { parseStartArgs } from "./args.js";
 import { liveState, readState, removeState, isAlive, REPO_ROOT, stateFile, type PlayState } from "./state.js";
 
-const NO_SESSION = "No active session. Start one with: pnpm play start --harness=narrated --seed=1 --label=\"<name and model>\"";
+const NO_SESSION = "No active session. Start one with: pnpm play start --model=<model id> --label=\"<name and model>\"";
 
 async function call(dir: string, route: string, body: unknown = {}): Promise<{ text: string; finished: boolean }> {
   const st = liveState(dir);
@@ -62,9 +62,23 @@ export async function cmdObserve(dir: string): Promise<string> {
   return (await call(dir, "/observe")).text;
 }
 
-export async function cmdAct(dir: string, input: string): Promise<string> {
-  if (input.trim() === "") throw new Error(`usage: pnpm play act '<action JSON>'  (e.g. '{"type":"buy_wire"}' or make_clips)`);
-  return (await call(dir, "/act", { input })).text;
+/** Splits `--wait=<ticks>` out of the `act` arguments; the rest is the action text. */
+export function splitActArgs(argv: string[]): { input: string; wait?: number } {
+  let wait: number | undefined;
+  const rest: string[] = [];
+  for (const a of argv) {
+    const m = a.match(/^--wait(?:=(.*))?$/);
+    if (!m) { rest.push(a); continue; }
+    const v = (m[1] ?? "").trim();
+    if (!/^\d+$/.test(v)) throw new Error(`invalid --wait '${m[1] ?? ""}' (use --wait=<ticks>, a whole number such as 2000)`);
+    wait = Number(v);
+  }
+  return { input: rest.join(" "), ...(wait !== undefined && { wait }) };
+}
+
+export async function cmdAct(dir: string, input: string, wait?: number): Promise<string> {
+  if (input.trim() === "") throw new Error(`usage: pnpm play act '<action JSON>' [--wait=<ticks>]  (e.g. '{"type":"buy_wire"}' or make_clips)`);
+  return (await call(dir, "/act", { input, ...(wait !== undefined && { wait }) })).text;
 }
 
 export async function cmdStatus(dir: string): Promise<string> {

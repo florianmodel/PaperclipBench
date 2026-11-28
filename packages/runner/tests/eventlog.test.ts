@@ -14,7 +14,7 @@ describe("EventLog", () => {
       const events: RunEvent[] = [
         { t: "run_start", tsWall: 1, meta: { agent: "scripted" } },
         { t: "milestone", id: "first_clip", ticks: 42 },
-        { t: "action", seq: 1, ticks: 0, clockMs: 0, result: "ok", detail: "", action: { type: "noop" }, source: "scripted", fromAttempt: null },
+        { t: "action", seq: 1, ticks: 0, clockMs: 0, waitTicks: 300, result: "ok", detail: "", action: { type: "noop" }, source: "scripted", fromAttempt: null },
         { t: "run_end", reason: "max_decisions", ticks: 100, clockMs: 1000, finalSnapHash: "h", totals: { decisions: 1 } },
       ];
       for (const e of events) log.append(e);

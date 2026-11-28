@@ -17,6 +17,7 @@ export function buildVirtualClockPatch(): string {
   const timers = [];          // sorted by (due, seq)
   const byId = new Map();
   let now = 0;
+  let epoch = 0;             // __pbNow() reads virtual time since the epoch
   let seq = 0;
   let nextId = 1;
   let running = false;
@@ -52,7 +53,9 @@ export function buildVirtualClockPatch(): string {
   window.setTimeout = (fn, delay, ...args) => register(false, fn, delay, args);
   window.clearInterval = clear;
   window.clearTimeout = clear;
-  window.__pbNow = () => now;
+  window.__pbNow = () => now - epoch;
+  // Called once after the start-up warm-up so the run's clock reads 0 there.
+  window.__pbSetEpoch = () => { epoch = now; };
   window.__pbTimerErrors = () => errors;
   window.__pbAdvance = (ms) => {
     if (running) throw new Error('__pbAdvance is not re-entrant');
@@ -83,7 +86,7 @@ export function buildVirtualClockPatch(): string {
     } finally {
       running = false;
     }
-    return now;
+    return now - epoch;
   };
 })();`;
 }

@@ -1,6 +1,16 @@
 import type { Snapshot, Action } from "@pb/env";
 
-export type ParseResult = { ok: true; action: Action } | { ok: false; error: string };
+/** `waitTicks` is the agent's requested wait, as written (the session clamps it); absent means the default. */
+export type ParseResult = { ok: true; action: Action; waitTicks?: number } | { ok: false; error: string };
+
+/** Decision and game-time budget at the current decision point. */
+export interface Budget {
+  decisionsUsed: number;
+  /** Includes the decision being made now. */
+  decisionsLeft: number;
+  ticksUsed: number;
+  ticksLeft: number;
+}
 
 /** Outcome of the previously executed action, fed back into the next observation. */
 export interface LastAction {
@@ -13,7 +23,7 @@ export interface LastAction {
 export interface Harness {
   id: "json" | "narrated" | "tools";
   systemPrompt(): string;
-  render(snap: Snapshot, last?: LastAction | null): string;
+  render(snap: Snapshot, last?: LastAction | null, budget?: Budget): string;
   parse(replyText: string): ParseResult;
   tools?(snap: Snapshot): unknown[];
 }

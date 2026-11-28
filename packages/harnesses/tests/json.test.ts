@@ -64,3 +64,27 @@ describe("json harness parse", () => {
     if (!r.ok) expect(r.error).toMatch(/no JSON/);
   });
 });
+
+describe("json harness wait", () => {
+  it("accepts an optional top-level wait next to the action", () => {
+    expect(h.parse('{"type":"buy_wire","wait":2000}')).toEqual({ ok: true, action: { type: "buy_wire" }, waitTicks: 2000 });
+    expect(h.parse('{"type":"buy_wire"}')).toEqual({ ok: true, action: { type: "buy_wire" } });
+  });
+  it("passes an out-of-range wait through for the session to clamp", () => {
+    const r = h.parse('{"type":"noop","wait":99999}');
+    expect(r).toMatchObject({ ok: true, waitTicks: 99999 });
+  });
+  it("rejects a non-numeric wait", () => {
+    expect(h.parse('{"type":"noop","wait":"long"}').ok).toBe(false);
+  });
+  it("explains the wait option and budgets in the system prompt", () => {
+    const p = h.systemPrompt();
+    expect(p).toContain('"wait"');
+    expect(p).toContain("3,000,000");
+    expect(p).toContain("100 to 10000");
+  });
+  it("renders the budget", () => {
+    const obs = JSON.parse(h.render(snap, null, { decisionsUsed: 3, decisionsLeft: 397, ticksUsed: 900, ticksLeft: 2_999_100 }));
+    expect(obs.budget).toEqual({ decisionsUsed: 3, decisionsLeft: 397, ticksUsed: 900, ticksLeft: 2_999_100 });
+  });
+});

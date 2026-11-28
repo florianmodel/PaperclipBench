@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { splitActArgs } from "../src/play/client.js";
 import { parseStartArgs } from "../src/play/args.js";
 import { legalActions, parseActionInput, renderLegal } from "../src/play/actions.js";
 import { liveState, readState, removeState, stateFile, writeState, type PlayState } from "../src/play/state.js";
@@ -14,7 +15,7 @@ const snap = (over: Partial<Snapshot> = {}): Snapshot => ({
     { id: "projectButton8", title: "Too Pricey", tag: "t", affordable: false, purchased: false },
   ],
   actions: [
-    { id: "make_clips", label: "x", enabled: true },
+    { id: "make_clips", model: "m", label: "x", enabled: true },
     { id: "buy_wire", label: "x", enabled: true },
     { id: "buy_ads", label: "x", enabled: false },
     { id: "raise_probe_stat:speed", label: "x", enabled: true },
@@ -24,22 +25,37 @@ const snap = (over: Partial<Snapshot> = {}): Snapshot => ({
 
 describe("parseStartArgs", () => {
   it("parses and applies defaults", () => {
-    const a = parseStartArgs(["--label=me / model", "--seed=2"], "/work");
-    expect(a).toMatchObject({ harness: "narrated", seed: 2, label: "me / model", results: "/work/results", max: 400 });
-    expect(parseStartArgs(["--label=x", "--results=/abs/r", "--max=10", "--harness=json"], "/w")).toMatchObject({ results: "/abs/r", max: 10, harness: "json" });
+    const a = parseStartArgs(["--label=me / model", "--seed=2", "--model=claude-opus-5-5"], "/work");
+    expect(a).toMatchObject({ harness: "narrated", seed: 2, label: "me / model", model: "claude-opus-5-5", results: "/work/results", max: 400 });
+    expect(parseStartArgs(["--label=x", "--model=m", "--results=/abs/r", "--max=10", "--harness=json"], "/w")).toMatchObject({ results: "/abs/r", max: 10, harness: "json" });
   });
   it("rejects bad input", () => {
     expect(() => parseStartArgs([])).toThrow(/label/);
-    expect(() => parseStartArgs(["--label=x", "--seed=0"])).toThrow(/seed/);
-    expect(() => parseStartArgs(["--label=x", "--harness=nope"])).toThrow(/harness/);
-    expect(() => parseStartArgs(["--label=x", "--bogus=1"])).toThrow(/unknown/);
-    expect(() => parseStartArgs(["--label=x", "seed=1"])).toThrow(/invalid argument/);
+    expect(() => parseStartArgs(["--label=x"])).toThrow(/model/);
+    expect(() => parseStartArgs(["--label=x", "--model=has space"])).toThrow(/invalid model/);
+    expect(() => parseStartArgs(["--label=x", `--model=${"a".repeat(81)}`])).toThrow(/invalid model/);
+    expect(() => parseStartArgs(["--label=x", "--model=a;rm -rf"])).toThrow(/invalid model/);
+    expect(() => parseStartArgs(["--label=x", "--model=m", "--seed=0"])).toThrow(/seed/);
+    expect(() => parseStartArgs(["--label=x", "--model=m", "--harness=nope"])).toThrow(/harness/);
+    expect(() => parseStartArgs(["--label=x", "--model=m", "--bogus=1"])).toThrow(/unknown/);
+    expect(() => parseStartArgs(["--label=x", "--model=m", "seed=1"])).toThrow(/invalid argument/);
+  });
+});
+
+describe("splitActArgs", () => {
+  it("extracts --wait and joins the rest", () => {
+    expect(splitActArgs(["{\"type\":\"buy_wire\"}", "--wait=5000"])).toEqual({ input: '{"type":"buy_wire"}', wait: 5000 });
+    expect(splitActArgs(["make_clips"])).toEqual({ input: "make_clips" });
+    expect(() => splitActArgs(["make_clips", "--wait=abc"])).toThrow(/wait/);
+    expect(() => splitActArgs(["make_clips", "--wait"])).toThrow(/wait/);
   });
 });
 
 describe("parseActionInput", () => {
   it("accepts JSON and bare types", () => {
     expect(parseActionInput('{"type":"buy_wire"}')).toEqual({ ok: true, action: { type: "buy_wire" } });
+    expect(parseActionInput('{"type":"buy_wire","wait":2000}')).toEqual({ ok: true, action: { type: "buy_wire" }, waitTicks: 2000 });
+    expect(parseActionInput('{"type":"buy_wire","wait":"soon"}')).toMatchObject({ ok: false });
     expect(parseActionInput("buy_wire")).toEqual({ ok: true, action: { type: "buy_wire" } });
     expect(parseActionInput("make_clips", snap())).toEqual({ ok: true, action: { type: "make_clips", n: 120 } });
     expect(parseActionInput('{"type":"pick_strat","strat":3}')).toMatchObject({ ok: true });
@@ -75,7 +91,7 @@ describe("legal actions", () => {
 describe("state file", () => {
   const st: PlayState = {
     pid: process.pid, port: 1234, token: "t", runId: "abc", runDir: "/r", results: "/res", seed: 1,
-    harness: "narrated", label: "l", maxDecisions: 400, startedAt: "now",
+    harness: "narrated", label: "l", model: "m", maxDecisions: 400, startedAt: "now",
   };
   it("writes 0600, reads back, removes", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "play-state-"));

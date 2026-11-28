@@ -24,10 +24,10 @@ function fakeSummary(runId: string, primaryScore: number): RunSummary {
     condition: {
       configVersion: "v1-test",
       maxDecisions: 100,
-      env: { cadenceTicks: 300, wakeCheckTicks: 25, stuckTicks: 6000, wakeupTriggers: [], checkpointEveryDecisions: 50, headless: true },
+      env: { cadenceTicks: 300, minWaitTicks: 100, maxWaitTicks: 10000, maxTicks: 3000000, wakeCheckTicks: 25, stuckTicks: 6000, wakeupTriggers: [], checkpointEveryDecisions: 50, headless: true },
       caps: { maxLlmCalls: 10, maxTotalTokens: 1000, maxUsdEstimate: 1 },
       gameRevision: "game-1",
-      timingPolicy: "virtual-clock-v1",
+      timingPolicy: "virtual-clock-v2",
       agent: "test-agent",
       harness: "json",
       temperature: 0.2,
@@ -79,6 +79,18 @@ describe("mergeResults", () => {
     expect(parsed.runs.map((r) => r.runId)).toEqual(["run-high", "run-low"]);
     expect(parsed.runs.map((r) => r.primaryScore)).toEqual([300, 100]);
     expect(parsed.excluded).toEqual({ legacy: 0, invalid: 1, mismatched: 0, crashed: 0 });
+  });
+
+  it("breaks score ties by fewer ticks, then fewer decisions; tokens do not matter", async () => {
+    const root = await makeTempRoot();
+    const runsDir = path.join(root, "runs");
+    const mk = (id: string, ticks: number, decisions: number, tokens: number) =>
+      ({ ...fakeSummary(id, 100), ticksUsed: ticks, decisions, tokens: { prompt: tokens, completion: 0 } });
+    await seedRun(runsDir, "slow", mk("slow", 900, 10, 1));
+    await seedRun(runsDir, "fast-many", mk("fast-many", 500, 20, 1));
+    await seedRun(runsDir, "fast-few-costly", mk("fast-few-costly", 500, 10, 99999));
+    const parsed = JSON.parse(await readFile(await mergeResults(root), "utf8")) as ResultsFile;
+    expect(parsed.runs.map((r) => r.runId)).toEqual(["fast-few-costly", "fast-many", "slow"]);
   });
 
   it("counts crashed runs as excluded instead of ranking them", async () => {

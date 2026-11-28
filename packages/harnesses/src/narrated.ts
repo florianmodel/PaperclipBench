@@ -1,8 +1,8 @@
 import { ActionSchema, stageOf, type Action, type Snapshot } from "@pb/env";
-import { compactSnapshot, fmt, lastActionText } from "./shared.js";
-import type { Harness, LastAction, ParseResult } from "./types.js";
+import { budgetLine, compactSnapshot, fmt, lastActionText, splitWait, waitRules } from "./shared.js";
+import type { Budget, Harness, LastAction, ParseResult } from "./types.js";
 
-export const SYSTEM_PROMPT = `You are playing "Universal Paperclips", an incremental optimization game. Goal: maximize total paperclips; progress through manufacturing, then global matter conversion, then universal von Neumann probe expansion. Each turn you receive the current situation and a list of available actions. Reply with ONE action as a JSON object like {"type":"make_clips","n":10}, {"type":"buy_project","id":"projectButton7"}, or {"type":"raise_probe_stat","stat":"speed"}. Action types you may use are exactly those listed. Prefer buying affordable projects; keep wire stocked; expand aggressively.`;
+export const SYSTEM_PROMPT = `You are playing "Universal Paperclips", an incremental optimization game. Goal: maximize total paperclips; progress through manufacturing, then global matter conversion, then universal von Neumann probe expansion. Each turn you receive the current situation and a list of available actions. Reply with ONE action as a JSON object like {"type":"make_clips","n":10}, {"type":"buy_project","id":"projectButton7"}, or {"type":"raise_probe_stat","stat":"speed"}. Action types you may use are exactly those listed. Prefer buying affordable projects; keep wire stocked; expand aggressively. ${waitRules('Optionally add a "wait" number (game ticks) to the same JSON object, e.g. {"type":"buy_wire","wait":2000}.')}`;
 
 const NEGATIONS = new Set(["not", "dont", "don't", "never", "avoid", "no", "without", "cannot", "can't", "shouldn't", "wont", "won't"]);
 
@@ -11,9 +11,10 @@ export class NarratedHarness implements Harness {
   systemPrompt(): string {
     return SYSTEM_PROMPT;
   }
-  render(s: Snapshot, last?: LastAction | null): string {
+  render(s: Snapshot, last?: LastAction | null, budget?: Budget): string {
     const lines: string[] = [];
     lines.push(`Stage ${stageOf(s)} | game-tick ${fmt(s.ticks)}`);
+    if (budget) lines.push(budgetLine(budget));
     lines.push(
       `Paperclips: ${fmt(s.totalClips)} total, ${fmt(s.unsoldClips)} unsold | Funds $${fmt(s.funds)} | Price $${s.margin.toFixed(2)} | Wire ${fmt(s.wire)} @ $${s.wireCost.toFixed(2)}`,
     );
@@ -45,7 +46,7 @@ export class NarratedHarness implements Harness {
       lines.push(`  - pick_strat strat=0..9 — choose tournament strategy`);
     }
     if (last) lines.push(lastActionText(last));
-    lines.push(`Reply with ONE JSON action object.`);
+    lines.push(`Reply with ONE JSON action object (optionally with "wait": ticks).`);
     return lines.join("\n");
   }
   parse(text: string): ParseResult {
@@ -53,8 +54,10 @@ export class NarratedHarness implements Harness {
     if (m) {
       try {
         const obj: unknown = JSON.parse(m[0]);
-        const r = ActionSchema.safeParse(obj);
-        if (r.success) return { ok: true, action: r.data };
+        const w = splitWait(obj);
+        if (w.error) return { ok: false, error: w.error };
+        const r = ActionSchema.safeParse(w.rest);
+        if (r.success) return { ok: true, action: r.data, ...(w.waitTicks !== undefined && { waitTicks: w.waitTicks }) };
       } catch {
         // fall through to word scan
       }

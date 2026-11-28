@@ -7,18 +7,22 @@ export interface StartArgs {
   harness: PlayHarness;
   seed: number;
   label: string;
+  /** Self-declared model behind the agent (free-form id). */
+  model: string;
   /** Absolute results root. */
   results: string;
   max: number;
 }
 
-const KEYS = ["harness", "seed", "label", "results", "max"];
+const KEYS = ["harness", "seed", "label", "model", "results", "max"];
+export const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/+@-]{0,79}$/;
 
 export function parseStartArgs(argv: string[], cwd: string = process.cwd()): StartArgs {
   const out: StartArgs = {
     harness: "narrated",
     seed: 1,
     label: "",
+    model: "",
     results: path.resolve(cwd, "results"),
     max: DEFAULT_MATRIX.maxDecisions,
   };
@@ -37,9 +41,13 @@ export function parseStartArgs(argv: string[], cwd: string = process.cwd()): Sta
     } else if (key === "max") {
       if (!/^\d+$/.test(value) || Number(value) < 1) throw new Error(`invalid max '${value}' (positive integer)`);
       out.max = Number(value);
+    } else if (key === "model") {
+      if (!MODEL_RE.test(value.trim())) throw new Error(`invalid model '${value}' (1-80 characters: letters, digits and . _ : / + @ -, e.g. claude-opus-5-5)`);
+      out.model = value.trim();
     } else if (key === "label") out.label = value.trim();
     else out.results = path.resolve(cwd, value);
   }
   if (out.label === "") throw new Error('missing --label="<your name and model>"');
+  if (out.model === "") throw new Error('missing --model=<id of the model you are, e.g. claude-opus-5-5>');
   return out;
 }

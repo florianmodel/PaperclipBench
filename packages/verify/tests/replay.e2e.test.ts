@@ -6,7 +6,7 @@ import { clone } from "./fixtures.js";
 import type { Ev } from "../src/util.js";
 
 const DECISIONS = 60;
-const CADENCE = 300;
+const WAITS = [300, 1000, 100, 2500];
 
 async function generate(seed: number): Promise<Ev[]> {
   const env = await PaperclipEnv.create({ seed });
@@ -19,9 +19,10 @@ async function generate(seed: number): Promise<Ev[]> {
       const action = scriptedDecision(snap);
       events.push({ t: "obs", seq, ticks: snap.ticks, clockMs, trigger: "cadence", snapHash: hashSnapshot(snap) });
       const ex = await env.execute(action, snap);
-      events.push({ t: "action", seq, ticks: snap.ticks, clockMs, action, result: ex.ok ? "ok" : ex.reason, source: "external", fromAttempt: null });
-      await env.advanceTicks(CADENCE);
-      clockMs += CADENCE * 10;
+      events.push({ t: "action", seq, ticks: snap.ticks, clockMs, action, waitTicks: WAITS[seq % WAITS.length], result: ex.ok ? "ok" : ex.reason, source: "external", fromAttempt: null });
+      const wait = WAITS[seq % WAITS.length]!;
+      await env.advanceTicks(wait);
+      clockMs += wait * 10;
     }
     const last = await env.snapshot();
     events.push({ t: "run_end", reason: "max_decisions", ticks: last.ticks, clockMs, finalSnapHash: hashSnapshot(last), totals: { decisions: DECISIONS } });

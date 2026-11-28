@@ -5,13 +5,14 @@ import {
   hashSnapshot,
   MS_PER_TICK,
   PaperclipEnv,
+  resolveWaitTicks,
   stageOf,
   type Action,
   type AvailableAction,
   type MatrixConfig,
   type Snapshot,
 } from "@pb/env";
-import type { Harness, LastAction } from "@pb/harnesses";
+import type { Budget, Harness, LastAction } from "@pb/harnesses";
 import {
   detectMilestones,
   summarizeLines,
@@ -42,6 +43,8 @@ export interface ActMeta {
   source: ActionSource;
   /** `llm_resp.attempt` the action was parsed from, or null. */
   fromAttempt: number | null;
+  /** Requested wait in ticks; clamped to the allowed range. Default: `cadenceTicks`. */
+  waitTicks?: number;
 }
 
 export interface Observation {
@@ -56,6 +59,8 @@ export interface Observation {
   legal: AvailableAction[];
   /** Milestones reached since the previous observation. */
   newMilestones: string[];
+  /** Decisions and game ticks used and left. `decisionsLeft` includes this decision. */
+  budget: Budget;
 }
 
 export interface ActResult {
@@ -67,6 +72,8 @@ export interface ActResult {
   done: EndReason | null;
   ticks: number;
   clockMs: number;
+  /** The wait after clamping, as logged. */
+  waitTicks: number;
   /** Milestones reached by this action and during the wait that followed. */
   milestones: string[];
 }
@@ -176,6 +183,12 @@ export class GameSession {
     if (this.pending) return this.pending;
     const snap = this.snap;
     const seq = ++this.seqNo;
+    const budget: Budget = {
+      decisionsUsed: seq - 1,
+      decisionsLeft: Math.max(0, this.opts.cfg.maxDecisions - (seq - 1)),
+      ticksUsed: this.tickCount,
+      ticksLeft: Math.max(0, this.opts.cfg.env.maxTicks - this.tickCount),
+    };
     const obs: Observation = {
       seq,
       trigger: this.nextTrigger,
@@ -183,9 +196,10 @@ export class GameSession {
       clockMs: this.clockMs,
       snapHash: hashSnapshot(snap),
       snap,
-      rendered: this.opts.harness.render(snap, this.lastAction),
+      rendered: this.opts.harness.render(snap, this.lastAction, budget),
       legal: snap.actions,
       newMilestones: this.unreported,
+      budget,
     };
     this.unreported = [];
     this.pending = obs;
@@ -220,6 +234,7 @@ export class GameSession {
     this.pending = null;
     const { cfg } = this.opts;
     const milestones: string[] = [];
+    const waitTicks = resolveWaitTicks(cfg.env, meta.waitTicks);
 
     const ex = await this.env.execute(action, obs.snap);
     const result = ex.ok ? "ok" : ex.reason;
@@ -230,6 +245,7 @@ export class GameSession {
       ticks: obs.ticks,
       clockMs: obs.clockMs,
       action,
+      waitTicks,
       result,
       ...(detail !== undefined && { detail }),
       source: meta.source,
@@ -258,12 +274,15 @@ export class GameSession {
 
     this.lastActTick = this.tickCount;
     this.nextTrigger = "cadence";
-    // The final decision still gets its full cadence so its effects are scored.
+    // The final decision still gets its full wait so its effects are scored.
     const lastDecision = obs.seq >= cfg.maxDecisions;
 
-    // Advance in fixed chunks; stop at the cadence, a wake-up trigger, or the end.
+    // Advance in fixed chunks; stop at the wait, a wake-up trigger, the tick budget, or the end.
     while (!end) {
-      const remaining = cfg.env.cadenceTicks - (this.tickCount - this.lastActTick);
+      const remaining = Math.min(
+        waitTicks - (this.tickCount - this.lastActTick),
+        cfg.env.maxTicks - this.tickCount,
+      );
       if (remaining <= 0) break;
       const chunk = Math.min(cfg.env.wakeCheckTicks, remaining);
       await this.env.advanceTicks(chunk);
@@ -280,6 +299,7 @@ export class GameSession {
       }
     }
 
+    if (!end && this.tickCount >= cfg.env.maxTicks) end = "tick_budget";
     if (!end && lastDecision) end = "max_decisions";
     this.doneReason = end;
     await this.log.flush();
@@ -291,6 +311,7 @@ export class GameSession {
       done: end,
       ticks: curr.ticks,
       clockMs: this.clockMs,
+      waitTicks,
       milestones,
     };
   }

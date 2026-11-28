@@ -1,8 +1,8 @@
-import { ActionSchema, type Action, type Snapshot } from "@pb/env";
+import { ActionSchema, DEFAULT_ENV, type Action, type Snapshot } from "@pb/env";
 
 export const ACTION_TYPES: string[] = ActionSchema.options.map((o) => o.shape.type.value);
 
-export type ParsedAction = { ok: true; action: Action } | { ok: false; error: string };
+export type ParsedAction = { ok: true; action: Action; waitTicks?: number } | { ok: false; error: string };
 
 const MAX_CLIPS_N = 50_000;
 
@@ -34,6 +34,15 @@ export function parseActionInput(input: string, snap?: Snapshot): ParsedAction {
     const v = value as Record<string, unknown>;
     if (v.type === "make_clips" && v.n === undefined) value = { ...v, n: defaultClipsN(snap) };
   }
+  let waitTicks: number | undefined;
+  if (value !== null && typeof value === "object" && !Array.isArray(value) && "wait" in value) {
+    const { wait, ...rest } = value as Record<string, unknown>;
+    value = rest;
+    if (wait !== undefined && wait !== null) {
+      if (typeof wait !== "number" || !Number.isFinite(wait)) return { ok: false, error: '"wait" must be a number of game ticks' };
+      waitTicks = Math.round(wait);
+    }
+  }
   const t = (value as { type?: unknown } | null)?.type;
   if (typeof t !== "string" || !ACTION_TYPES.includes(t)) {
     return { ok: false, error: `unknown action type ${JSON.stringify(t ?? null)}. Valid types: ${ACTION_TYPES.join(", ")}` };
@@ -43,7 +52,7 @@ export function parseActionInput(input: string, snap?: Snapshot): ParsedAction {
     const issues = r.error.issues.map((i) => `${i.path.join(".") || "type"}: ${i.message}`).join("; ").slice(0, 300);
     return { ok: false, error: `invalid action: ${issues}. Valid types: ${ACTION_TYPES.join(", ")}` };
   }
-  return { ok: true, action: r.data };
+  return { ok: true, action: r.data, ...(waitTicks !== undefined && { waitTicks }) };
 }
 
 export interface LegalAction {
@@ -77,5 +86,5 @@ export function legalActions(snap: Snapshot): LegalAction[] {
 
 export function renderLegal(snap: Snapshot): string {
   const lines = legalActions(snap).map((l) => (l.note ? `${l.json}  # ${l.note}` : l.json));
-  return `Legal actions (pnpm play act '<json>'; a bare type like make_clips also works):\n${lines.join("\n")}`;
+  return `Legal actions (pnpm play act '<json>' [--wait=<ticks>]; a bare type like make_clips also works):\n${lines.join("\n")}\nWait: ${DEFAULT_ENV.minWaitTicks}-${DEFAULT_ENV.maxWaitTicks} ticks per decision (default ${DEFAULT_ENV.cadenceTicks}), via --wait=<ticks> or "wait" in the JSON.`;
 }

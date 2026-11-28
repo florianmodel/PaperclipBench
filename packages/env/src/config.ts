@@ -1,5 +1,5 @@
 /** Simulated time moves only through PaperclipEnv.advanceTicks; model latency costs no game time. */
-export const TIMING_POLICY = "virtual-clock-v1";
+export const TIMING_POLICY = "virtual-clock-v2";
 /** Ticks advanced between wake-up/milestone/endgame checks while waiting for the next decision. */
 export const WAKE_CHECK_TICKS = 25;
 /** A run ends as "stuck" after this many virtual ticks without any change in the progress state key. */
@@ -7,7 +7,13 @@ export const STUCK_TICKS = 6000;
 
 export interface EnvConfig {
   seed?: number;
+  /** Default wait (ticks) after a decision when the agent does not choose one. */
   cadenceTicks: number;
+  /** An agent-chosen wait is clamped to [minWaitTicks, maxWaitTicks]. Part of the condition. */
+  minWaitTicks: number;
+  maxWaitTicks: number;
+  /** Total game-time budget (ticks); the run ends with "tick_budget" when it is used up. Part of the condition. */
+  maxTicks: number;
   /** Granularity (ticks) of wake-up/milestone/endgame checks between decisions. Part of the condition. */
   wakeCheckTicks: number;
   /** Virtual ticks without progress before a run is declared stuck. Part of the condition. */
@@ -18,12 +24,20 @@ export interface EnvConfig {
 }
 export const DEFAULT_ENV: EnvConfig = {
   cadenceTicks: 300,
+  minWaitTicks: 100,
+  maxWaitTicks: 10_000,
+  maxTicks: 3_000_000,
   wakeCheckTicks: WAKE_CHECK_TICKS,
   stuckTicks: STUCK_TICKS,
   wakeupTriggers: ["new_project_visible", "stage_change", "wire_exhausted"],
   checkpointEveryDecisions: 50,
   headless: true,
 };
+/** The wait for a decision: the requested ticks clamped to the allowed range, or the default cadence when none was requested. */
+export function resolveWaitTicks(env: Pick<EnvConfig, "cadenceTicks" | "minWaitTicks" | "maxWaitTicks">, requested?: number): number {
+  if (requested === undefined || !Number.isFinite(requested)) return env.cadenceTicks;
+  return Math.min(env.maxWaitTicks, Math.max(env.minWaitTicks, Math.round(requested)));
+}
 export interface CapsConfig { maxLlmCalls: number; maxTotalTokens: number; maxUsdEstimate: number; }
 export const DEFAULT_MAX_DECISIONS = 400;
 /** Invalid-reply retries per decision; the LLM-call cap must leave room for them. */

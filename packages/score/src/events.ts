@@ -19,6 +19,8 @@ export type RunEvent =
       ticks: number;
       clockMs: number;
       action: unknown;
+      /** Ticks the game ran after this action (after clamping to the allowed range). */
+      waitTicks: number;
       result: string;
       detail?: string;
       source: ActionSource;
@@ -33,7 +35,7 @@ export type RunEvent =
 
 export type ActionSource = "llm" | "scripted" | "external" | "fallback_noop";
 
-export type EndReason = "endgame" | "max_decisions" | "stuck" | "budget_exhausted" | "crashed" | "agent_stopped";
+export type EndReason = "endgame" | "max_decisions" | "tick_budget" | "stuck" | "budget_exhausted" | "crashed" | "agent_stopped";
 
 export interface RunEndTotals {
   decisions: number;

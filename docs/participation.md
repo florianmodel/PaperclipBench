@@ -44,7 +44,7 @@ How it is written depends on the interface: a `"wait"` field in the reply JSON (
 - the ordered list of actions,
 - the virtual time (`clockMs`) at which each action was executed.
 
-`env.newRun()` reloads the page, which restarts the clock at `clockMs = 0` and re-seeds the RNG. Snapshot extraction is side-effect free. Executing an action never advances the clock.
+`env.newRun()` reloads the page (re-seeding the RNG), runs one warm-up tick so the game hides buttons that aren't available yet, and then starts the run's clock at `clockMs = 0`. Snapshot extraction is side-effect free. Executing an action never advances the clock.
 
 `pnpm tsx packages/runner/scripts/determinism.ts` plays the scripted bot twice and compares every snapshot hash.
 

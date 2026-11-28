@@ -14,6 +14,9 @@ import type { Action, Snapshot } from "./schema.js";
 
 export interface DriverOptions extends Partial<EnvConfig> { seed?: number }
 
+/** Start-up ticks run before the clock starts (see newRun). */
+export const WARMUP_TICKS = 1;
+
 const NAME_SHIM_INIT = "window.__name = window.__name || ((f) => f);";
 
 export class PaperclipEnv {
@@ -59,8 +62,18 @@ export class PaperclipEnv {
     }
   }
 
+  /**
+   * Fresh game on a reloaded page. The game hides not-yet-available buttons
+   * from its timers, so one warm-up tick runs before the run's clock starts
+   * at 0; every run and every replay starts from that same state.
+   */
   async newRun(): Promise<void> {
     await freshReset(this.page);
+    await this.page.evaluate((ms) => {
+      const w = window as unknown as { __pbAdvance: (ms: number) => number; __pbSetEpoch: () => void };
+      w.__pbAdvance(ms);
+      w.__pbSetEpoch();
+    }, WARMUP_TICKS * MS_PER_TICK);
   }
 
   async snapshot(): Promise<Snapshot> {

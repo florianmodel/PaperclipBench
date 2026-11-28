@@ -4,17 +4,16 @@ import { createServer, type Server } from "node:http";
 import path from "node:path";
 import {
   DEFAULT_MATRIX,
-  DEFAULT_REPAIR_LIMIT,
+  MS_PER_TICK,
   GAME_REVISION,
-  TIMING_POLICY,
   capsForDecisions,
   resolveGameIdentity,
   type MatrixConfig,
 } from "@pb/env";
-import { getHarness, promptFingerprint } from "@pb/harnesses";
-import { scoreFromMilestonesAndClips, type EndReason, type RunCondition, type RunSummary } from "@pb/score";
+import { getHarness } from "@pb/harnesses";
+import { scoreFromMilestonesAndClips, type EndReason, type RunSummary } from "@pb/score";
 import { computeRunId } from "../runid.js";
-import { MAX_TOKENS, TEMPERATURE, runIdConfig, type Entry } from "../runner.js";
+import { buildCondition, runIdConfig, type Entry } from "../runner.js";
 import { GameSession, type Observation } from "../session.js";
 import { parseActionInput, renderLegal } from "./actions.js";
 import type { StartArgs } from "./args.js";
@@ -80,8 +79,8 @@ class PlayDaemon {
   }
 
   private header(o: Observation): string {
-    const max = this.st.maxDecisions;
-    return `Decision ${o.seq} of ${max} (${max - o.seq + 1} left including this one, ${o.seq - 1} used)`;
+    const b = o.budget;
+    return `Decision ${o.seq} of ${this.st.maxDecisions} (${b.decisionsLeft} left including this one, ${b.decisionsUsed} used) | Game ticks: ${b.ticksUsed} used, ${b.ticksLeft} left`;
   }
 
   private async observationText(): Promise<string> {
@@ -91,17 +90,19 @@ class PlayDaemon {
 
   observe(): Promise<string> { return this.observationText(); }
 
-  async act(input: string): Promise<{ text: string; finished: boolean }> {
+  async act(input: string, wait?: number): Promise<{ text: string; finished: boolean }> {
     const o = await this.current();
     const parsed = parseActionInput(input, o.snap);
     if (!parsed.ok) {
       return { text: `ERROR (no decision used): ${parsed.error}\n\n${await this.observationText()}`, finished: false };
     }
-    const r = await this.session.act(parsed.action, { source: "external", fromAttempt: null });
+    const requested = wait ?? parsed.waitTicks;
+    const r = await this.session.act(parsed.action, { source: "external", fromAttempt: null, ...(requested !== undefined && { waitTicks: requested }) });
     this.obs = null;
     for (const m of r.milestones) this.milestones.add(m);
     const lines = [
       `Action ${JSON.stringify(parsed.action)}: ${r.ok ? "ok" : `FAILED (${r.result}${r.detail ? `: ${r.detail}` : ""})`}`,
+      `Wait: up to ${r.waitTicks} ticks${requested !== undefined && requested !== r.waitTicks ? ` (you asked for ${requested}, clamped to the allowed range)` : ""}; the game is now at tick ${r.clockMs / MS_PER_TICK}`,
       `New milestones: ${r.milestones.length ? r.milestones.join(", ") : "none"}`,
     ];
     if (r.done) {
@@ -115,12 +116,15 @@ class PlayDaemon {
     const snap = this.session.currentSnapshot;
     const used = this.obs ? this.obs.seq - 1 : this.session.seq;
     const max = this.st.maxDecisions;
+    const maxTicks = DEFAULT_MATRIX.env.maxTicks;
+    const ticks = this.session.clockMs / MS_PER_TICK;
     const ids = [...this.milestones];
     const score = scoreFromMilestonesAndClips(ids, snap.totalClips);
     return [
-      `runId: ${this.st.runId} (seed ${this.st.seed}, harness ${this.st.harness}, label ${this.st.label})`,
+      `runId: ${this.st.runId} (seed ${this.st.seed}, harness ${this.st.harness}, model ${this.st.model}, label ${this.st.label})`,
       `Decisions: ${used} used, ${max - used} left of ${max}`,
-      `Ticks: ${snap.ticks}   total clips: ${Math.round(snap.totalClips)}`,
+      `Game ticks: ${ticks} used, ${Math.max(0, maxTicks - ticks)} left of ${maxTicks}`,
+      `Total clips: ${Math.round(snap.totalClips)}`,
       `Score estimate: ${score}`,
       `Milestones (${ids.length}): ${ids.join(", ") || "none"}`,
     ].join("\n");
@@ -150,7 +154,7 @@ export async function startDaemon(args: StartArgs, opts: DaemonOptions): Promise
   const cfg = buildMatrix(args.max);
   const gameDir = path.resolve(import.meta.dirname, "../../../env/game");
   const gameRevision = resolveGameIdentity(gameDir, GAME_REVISION);
-  const entry: Entry = { model: "external", harness: args.harness, seed: args.seed };
+  const entry: Entry = { model: args.model, harness: args.harness, seed: args.seed };
   // Every attempt is its own run, so the id carries a per-start nonce.
   let runId = "";
   let runDir = "";
@@ -167,29 +171,16 @@ export async function startDaemon(args: StartArgs, opts: DaemonOptions): Promise
     }
   }
   const harness = getHarness(args.harness);
-  const condition: RunCondition = {
-    configVersion: cfg.configVersion,
-    maxDecisions: cfg.maxDecisions,
-    env: cfg.env,
-    caps: cfg.caps,
-    gameRevision,
-    timingPolicy: TIMING_POLICY,
-    agent: "external",
-    harness: args.harness,
-    temperature: TEMPERATURE,
-    maxTokens: MAX_TOKENS,
-    repairLimit: DEFAULT_REPAIR_LIMIT,
-    promptHash: promptFingerprint(harness),
-  };
+  const condition = buildCondition(cfg, gameRevision, "external", args.harness);
   const session = await GameSession.start({
     seed: args.seed, harness, cfg, runDir, runId,
-    model: "external", agent: "external", agentLabel: args.label, condition,
+    model: args.model, agent: "external", agentLabel: args.label, condition,
   });
 
   const token = randomBytes(24).toString("hex");
   const st: PlayState = {
     pid: process.pid, port: 0, token, runId, runDir, results: args.results, seed: args.seed,
-    harness: args.harness, label: args.label, maxDecisions: cfg.maxDecisions, startedAt: new Date().toISOString(),
+    harness: args.harness, label: args.label, model: args.model, maxDecisions: cfg.maxDecisions, startedAt: new Date().toISOString(),
   };
   const d = new PlayDaemon(session, st);
   let server: Server | undefined;
@@ -225,7 +216,7 @@ export async function startDaemon(args: StartArgs, opts: DaemonOptions): Promise
     req.on("data", (c: Buffer) => { raw += c.toString(); if (raw.length > 1_000_000) req.destroy(); });
     req.on("end", () => {
       arm();
-      let body: { input?: unknown } = {};
+      let body: { input?: unknown; wait?: unknown } = {};
       try { body = raw ? JSON.parse(raw) : {}; } catch { return reply(400, { error: "bad json" }); }
       void d.serialize(async () => {
         try {
@@ -235,7 +226,7 @@ export async function startDaemon(args: StartArgs, opts: DaemonOptions): Promise
             case "/status": return reply(200, { text: await d.status(), finished: false });
             case "/act": {
               if (typeof body.input !== "string") return reply(400, { error: "missing input" });
-              const r = await d.act(body.input);
+              const r = await d.act(body.input, typeof body.wait === "number" ? body.wait : undefined);
               reply(200, r);
               if (r.finished) setImmediate(() => void shutdown());
               return;

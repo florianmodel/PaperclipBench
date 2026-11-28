@@ -59,6 +59,9 @@ function isEnvConfig(value: unknown): value is EnvConfig {
   return typeof e.wakeCheckTicks === "number" && Number.isInteger(e.wakeCheckTicks) && e.wakeCheckTicks > 0 &&
     typeof e.stuckTicks === "number" && Number.isInteger(e.stuckTicks) && e.stuckTicks > 0 &&
     typeof e.cadenceTicks === "number" && Number.isFinite(e.cadenceTicks) && e.cadenceTicks >= 0 &&
+    typeof e.minWaitTicks === "number" && Number.isInteger(e.minWaitTicks) && e.minWaitTicks > 0 &&
+    typeof e.maxWaitTicks === "number" && Number.isInteger(e.maxWaitTicks) && e.maxWaitTicks >= e.minWaitTicks &&
+    typeof e.maxTicks === "number" && Number.isInteger(e.maxTicks) && e.maxTicks > 0 &&
     Array.isArray(triggers) && triggers.every((t) => t === "new_project_visible" || t === "stage_change" || t === "wire_exhausted") &&
     typeof e.checkpointEveryDecisions === "number" && Number.isInteger(e.checkpointEveryDecisions) && e.checkpointEveryDecisions > 0 &&
     typeof e.headless === "boolean";
@@ -127,13 +130,13 @@ export async function mergeResults(resultsRoot: string, selector: AggregateSelec
   if (!requested.conditionId && cohorts.size > 1) {
     throw new Error(`Refusing to aggregate ${cohorts.size} incompatible condition cohorts; pass { conditionId } explicitly`);
   }
-  // Ranking contract (spec §5.5): primaryScore desc, then cheaper token
-  // spend, then fewer game-ticks.
+  // Ranking contract: primaryScore desc, then fewer game-ticks used, then
+  // fewer decisions (tokens are not a tiebreak).
   runs.sort(
     (a, b) =>
       b.primaryScore - a.primaryScore ||
-      a.tokens.prompt + a.tokens.completion - (b.tokens.prompt + b.tokens.completion) ||
-      a.ticksUsed - b.ticksUsed,
+      a.ticksUsed - b.ticksUsed ||
+      (a.decisions ?? Infinity) - (b.decisions ?? Infinity),
   );
   const first = runs[0];
   const out: ResultsFile = {

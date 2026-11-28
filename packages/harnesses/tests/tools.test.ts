@@ -81,3 +81,18 @@ describe("tools harness parse", () => {
     if (r.ok) expect(r.action).toEqual({ type: "raise_probe_stat", stat: "speed" });
   });
 });
+
+describe("tools harness wait", () => {
+  it("parses an optional integer wait for any tool", () => {
+    expect(h.parse('{"name":"make_clips","args":"{\\"n\\":2,\\"wait\\":4000}"}')).toEqual({ ok: true, action: { type: "make_clips", n: 2 }, waitTicks: 4000 });
+    expect(h.parse('{"name":"raise_probe_speed","args":"{\\"wait\\":700}"}')).toEqual({ ok: true, action: { type: "raise_probe_stat", stat: "speed" }, waitTicks: 700 });
+    expect(h.parse('{"name":"noop","args":"{}"}')).toEqual({ ok: true, action: { type: "noop" } });
+    expect(h.parse('{"name":"noop","args":"{\\"wait\\":\\"x\\"}"}').ok).toBe(false);
+  });
+  it("offers wait on every tool and shows the budget", () => {
+    for (const t of h.tools!(snap) as Array<{ function: { parameters: { properties: Record<string, unknown> } } }>) {
+      expect(t.function.parameters.properties.wait).toBeDefined();
+    }
+    expect(h.render(snap, null, { decisionsUsed: 0, decisionsLeft: 400, ticksUsed: 0, ticksLeft: 3_000_000 })).toContain("Decisions: 0 used, 400 left | Game ticks: 0 used, 3,000,000 left");
+  });
+});

@@ -22,4 +22,4 @@ const board = await buildBoard({
 });
 await mkdir(path.dirname(out), { recursive: true });
 await writeFile(out, JSON.stringify(board, null, 2) + "\n");
-console.log(`board: ${board.tracks.model.length} model rows, ${board.tracks.agent.length} agent rows -> ${out}`);
+console.log(`board: ${board.rows.length} rows -> ${out}`);

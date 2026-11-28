@@ -49,6 +49,48 @@ describe("integrity", () => {
   });
 });
 
+describe("wait checks", () => {
+  it("accepts a valid log and a shorter-than-wait gap", () => {
+    const { events, summary } = makeLog();
+    const e = clone(events); e[5]!.clockMs = 200; e[4]!.waitTicks = 300; e[10]!.clockMs = 200;
+    expect(checkIntegrity(e, summary, "model").filter((x) => x.startsWith("wait:"))).toEqual([]);
+  });
+  it("requires waitTicks as an integer within the condition's range", () => {
+    const { events, summary } = makeLog();
+    const missing = clone(events); delete missing[4]!.waitTicks;
+    has(checkIntegrity(missing, summary, "model"), "waitTicks undefined");
+    const low = clone(events); low[4]!.waitTicks = 99;
+    has(checkIntegrity(low, summary, "model"), "waitTicks 99");
+    const high = clone(events); high[10]!.waitTicks = 10_001;
+    has(checkIntegrity(high, summary, "model"), "waitTicks 10001");
+    const frac = clone(events); frac[4]!.waitTicks = 300.5;
+    has(checkIntegrity(frac, summary, "model"), "waitTicks 300.5");
+  });
+  it("rejects a gap longer than the declared wait, and total ticks over maxTicks", () => {
+    const { events, summary } = makeLog();
+    const e = clone(events); e[4]!.waitTicks = 20;
+    has(checkIntegrity(e, summary, "model"), "longer than its waitTicks 20");
+    const end = clone(events); end[11]!.clockMs = 3_000_010 * 10; end[10]!.waitTicks = 10_000;
+    has(checkIntegrity(end, summary, "model"), "over maxTicks");
+  });
+  it("model track: the logged wait must match the re-parsed reply, clamped, default when absent", () => {
+    const { events, summary } = makeLog();
+    const e = clone(events);
+    e[3]!.content = '{"type":"noop","wait":1000}'; e[4]!.waitTicks = 1000; e[5]!.clockMs = 10_000;
+    e[10]!.clockMs = 10_000; e[11]!.clockMs = 10_600;
+    expect(checkIntegrity(e, summary, "model")).toEqual([]);
+    const lie = clone(e); lie[4]!.waitTicks = 300;
+    has(checkIntegrity(lie, summary, "model"), "logged waitTicks 300 != parsed 1000");
+    const clamp = clone(e); clamp[3]!.content = '{"type":"noop","wait":50000}'; clamp[4]!.waitTicks = 10_000;
+    clamp[5]!.clockMs = 100_000; clamp[10]!.clockMs = 100_000; clamp[11]!.clockMs = 100_600;
+    expect(checkIntegrity(clamp, summary, "model")).toEqual([]);
+    const unclamped = clone(clamp); unclamped[4]!.waitTicks = 50_000;
+    has(checkIntegrity(unclamped, summary, "model"), "not an integer in");
+    const dflt = clone(events); dflt[4]!.waitTicks = 1000; dflt[5]!.clockMs = 10_000; dflt[10]!.clockMs = 10_000; dflt[11]!.clockMs = 10_600;
+    has(checkIntegrity(dflt, summary, "model"), "logged waitTicks 1000 != parsed 300");
+  });
+});
+
 describe("parse check", () => {
   it("rejects an action that differs from the parsed reply", () => {
     const { events, summary } = makeLog();

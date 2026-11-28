@@ -1,20 +1,29 @@
-import { ActionSchema, PROBE_STATS, stageOf, type Snapshot } from "@pb/env";
-import { compactSnapshot, fmt, lastActionText } from "./shared.js";
-import type { Harness, LastAction, ParseResult } from "./types.js";
+import { ActionSchema, DEFAULT_ENV, PROBE_STATS, stageOf, type Snapshot } from "@pb/env";
+import { budgetLine, compactSnapshot, fmt, lastActionText, waitRules } from "./shared.js";
+import type { Budget, Harness, LastAction, ParseResult } from "./types.js";
+
+const WAIT_PARAM = {
+  type: "integer",
+  minimum: DEFAULT_ENV.minWaitTicks,
+  maximum: DEFAULT_ENV.maxWaitTicks,
+  description: `Optional: game ticks to let the game run after this action (default ${DEFAULT_ENV.cadenceTicks}; clamped to ${DEFAULT_ENV.minWaitTicks}-${DEFAULT_ENV.maxWaitTicks})`,
+};
 
 function fnSpec(name: string, description: string, parameters: Record<string, unknown>) {
-  return { type: "function", function: { name, description, parameters } };
+  const props = (parameters.properties ?? {}) as Record<string, unknown>;
+  return { type: "function", function: { name, description, parameters: { ...parameters, properties: { ...props, wait: WAIT_PARAM } } } };
 }
 
 export class ToolsHarness implements Harness {
   id = "tools" as const;
   systemPrompt(): string {
-    return `You maximize paperclip production in Universal Paperclips by calling exactly one action tool per turn. Prefer affordable projects; keep wire stocked; expand aggressively once probes unlock.`;
+    return `You maximize paperclip production in Universal Paperclips by calling exactly one action tool per turn. Prefer affordable projects; keep wire stocked; expand aggressively once probes unlock. ${waitRules('Every tool takes an optional integer "wait" argument (game ticks).')}`;
   }
-  render(s: Snapshot, last?: LastAction | null): string {
+  render(s: Snapshot, last?: LastAction | null, budget?: Budget): string {
     const stage = stageOf(s);
     const lines: string[] = [];
     lines.push(`Stage ${stage} | game-tick ${fmt(s.ticks)}`);
+    if (budget) lines.push(budgetLine(budget));
     lines.push(
       `Paperclips: ${fmt(s.totalClips)} total, ${fmt(s.unsoldClips)} unsold | Funds $${fmt(s.funds)} | Price $${s.margin.toFixed(2)} | Wire ${fmt(s.wire)} @ $${s.wireCost.toFixed(2)}`,
     );
@@ -32,7 +41,7 @@ export class ToolsHarness implements Harness {
       lines.push(`  - [${p.id}] "${p.title}" ${p.tag} ${p.affordable ? "AFFORDABLE" : "not affordable yet"}`);
     }
     if (last) lines.push(lastActionText(last));
-    lines.push(`Call exactly one action tool.`);
+    lines.push(`Call exactly one action tool (optionally with wait: ticks).`);
     return lines.join("\n");
   }
   tools(s: Snapshot): unknown[] {
@@ -94,24 +103,32 @@ export class ToolsHarness implements Harness {
     if (typeof env?.name !== "string" || env.name === "") {
       return { ok: false, error: "missing tool name in envelope" };
     }
+    const rawArgs = typeof env.args === "string" ? env.args.trim() : "";
+    let args: Record<string, unknown> = {};
+    if (rawArgs !== "" && rawArgs !== "{}") {
+      try {
+        const parsed: unknown = JSON.parse(rawArgs);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed as Record<string, unknown>;
+      } catch {
+        // treat unparseable args as absent
+      }
+    }
+    const { wait, ...actionArgs } = args;
+    let waitTicks: number | undefined;
+    if (wait !== undefined && wait !== null) {
+      if (typeof wait !== "number" || !Number.isFinite(wait)) return { ok: false, error: '"wait" must be a number of game ticks' };
+      waitTicks = Math.round(wait);
+    }
     let candidate: Record<string, unknown>;
     const probeMatch = env.name.match(/^(raise|lower)_probe_(speed|nav|rep|haz|fac|harv|wire|combat)$/);
     if (probeMatch) {
       candidate = { type: `${probeMatch[1]}_probe_stat`, stat: probeMatch[2] };
     } else {
-      const rawArgs = typeof env.args === "string" ? env.args.trim() : "";
-      let args: object | undefined;
-      if (rawArgs !== "" && rawArgs !== "{}") {
-        try {
-          const parsed: unknown = JSON.parse(rawArgs);
-          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed;
-        } catch {
-          // treat unparseable args as absent
-        }
-      }
-      candidate = args ? { type: env.name, ...args } : { type: env.name };
+      candidate = { ...actionArgs, type: env.name };
     }
     const r = ActionSchema.safeParse(candidate);
-    return r.success ? { ok: true, action: r.data } : { ok: false, error: `action failed schema validation` };
+    return r.success
+      ? { ok: true, action: r.data, ...(waitTicks !== undefined && { waitTicks }) }
+      : { ok: false, error: `action failed schema validation` };
   }
 }

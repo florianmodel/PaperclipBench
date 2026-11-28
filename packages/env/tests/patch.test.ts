@@ -10,6 +10,7 @@ type ClockWindow = {
   __pbAdvance: (ms: number) => number;
   __pbNow: () => number;
   __pbTimerErrors: () => number;
+  __pbSetEpoch: () => void;
   log: string[];
 };
 
@@ -92,6 +93,17 @@ describe("virtual clock", () => {
       return w.log.join(",");
     };
     expect(trace()).toBe(trace());
+  });
+
+  it("can restart the reported clock at an epoch without changing timer phase", () => {
+    const w = page();
+    let ticks = 0;
+    w.setInterval(() => ticks++, 10);
+    w.__pbAdvance(10);
+    w.__pbSetEpoch();
+    expect(w.__pbNow()).toBe(0);
+    expect(w.__pbAdvance(25)).toBe(25);
+    expect(ticks).toBe(3);
   });
 
   it.each([-1, Infinity, NaN])("rejects invalid advance %s", (ms) => {

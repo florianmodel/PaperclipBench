@@ -11,6 +11,7 @@ export interface PlayState {
   seed: number;
   harness: string;
   label: string;
+  model: string;
   maxDecisions: number;
   startedAt: string;
 }

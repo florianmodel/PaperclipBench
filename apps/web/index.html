@@ -130,8 +130,8 @@
   a.handle:hover { text-decoration: underline; }
   .badge { font-size: 10px; border: 1px solid var(--ink); border-radius: 2px; padding: 0 4px; }
   .attempts { color: var(--muted); font-size: 11px; }
-  #boards .panel { margin-bottom: 22px; }
-  #boards .empty { color: var(--muted); }
+  .sr { color: var(--muted); font-size: 10px; border: 1px dashed var(--muted); border-radius: 2px; padding: 0 3px; margin-left: 4px; }
+  .setup { color: var(--muted); }
 
   details.observed { margin-top: 26px; }
   details.observed summary { cursor: pointer; font-weight: bold; padding: 4px 0; }
@@ -172,9 +172,25 @@
 
   <div class="columns">
     <div>
-      <div id="boards" hidden></div>
-      <section class="panel">
-        <h2 id="ledgerTitle">Leaderboard</h2>
+      <section class="panel" id="boardSection">
+        <h2>Leaderboard</h2>
+        <hr>
+        <p class="note" id="boardNote">verified runs, best per (model, setup). Ranked by score, then fewer ticks, then fewer decisions.</p>
+        <div class="filters" id="boardFilters"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>#</th><th>model</th><th>setup</th><th class="num">score</th><th>wire</th>
+              <th class="num">ticks</th><th class="num">decisions</th><th class="num">tokens</th>
+              <th>player</th><th></th><th></th>
+            </tr></thead>
+            <tbody id="board"></tbody>
+          </table>
+        </div>
+        <div class="detail" id="boardDetail" aria-live="polite"></div>
+      </section>
+      <section class="panel" id="localSection" hidden>
+        <h2>Local results</h2>
         <hr>
         <p class="note" id="cohortNote">official cohort: loading</p>
         <div class="filters" id="filters"></div>
@@ -227,7 +243,7 @@
   </details>
 
   <footer>
-    <p>Conditions: vanilla game mirror, tick-accelerated, identical action space per harness. Ranking: score, then fewer tokens, then fewer ticks.</p>
+    <p>Conditions: vanilla game mirror, tick-accelerated, identical action space per harness. Ranking: score, then fewer ticks, then fewer decisions.</p>
     <p>Score = milestone points + min(200, floor(40 &middot; log10(1 + clips))). Your clicks are scored with the same formula. They are not ranked, but you do win every token tiebreak.</p>
     <p>Universal Paperclips &copy; Frank Lantz / Everybody House Games. This benchmark automates a privately fetched copy for research.</p>
   </footer>
@@ -258,6 +274,8 @@
   let ranked = [];    // from results.json (official cohort), sorted
   let observed = [];  // from observed.json (secondary, unranked)
   let active = 'all';
+  let boardActive = 'all';
+  let hasLocal = false;
   let clicks = loadClicks();
   let converting = false;
 
@@ -307,11 +325,11 @@
     return Math.max(1, Math.ceil(Math.pow(10, need / 40) - 1));
   }
 
-  // Documented tiebreak: primaryScore desc, then total tokens asc, then ticksUsed asc.
+  // Documented ranking: score desc, then ticks asc, then decisions asc (tokens are not a tiebreak).
   function compareRuns(a, b) {
     return (num(b.primaryScore) - num(a.primaryScore))
-      || (totalTokens(a) - totalTokens(b))
-      || (num(a.ticksUsed) - num(b.ticksUsed));
+      || (num(a.ticksUsed) - num(b.ticksUsed))
+      || (num(a.decisions ?? a.llmCalls) - num(b.decisions ?? b.llmCalls));
   }
 
   function loadClicks() {
@@ -362,11 +380,12 @@
       fetchJson('observed.json', false), // optional: absent on static hosts
       fetchJson('board.json', false),    // absent in plain local dev
     ]);
-    board = boardData && boardData.tracks && typeof boardData.tracks === 'object' ? boardData : null;
+    board = boardData && Array.isArray(boardData.rows) ? boardData : null;
 
     if (!official || !Array.isArray(official.runs)) {
-      if (!board) showBanner('no results.json yet — run `pnpm bench` or `pnpm smoke` first.');
+      if (!board) showBanner('no board.json or results.json yet — run `pnpm board` or `pnpm bench` first.');
     } else {
+      hasLocal = true;
       ranked = official.runs.filter((r) => r && typeof r.runId === 'string').sort(compareRuns);
     }
     observed = Array.isArray(obs?.runs)
@@ -374,7 +393,6 @@
       : [];
 
     renderAll();
-    renderBoards();
     renderObserved();
     startTicker();
   }
@@ -383,6 +401,10 @@
     const el = $('#banner');
     el.textContent = text;
     el.hidden = false;
+  }
+
+  function boardRows() {
+    return board ? board.rows.filter((r) => r && r.best && typeof r.best === 'object') : [];
   }
 
   function filtered() {
@@ -412,19 +434,17 @@
     $('#cohortNote').textContent = ranked.length
       ? `official cohort: ${num(ranked[0].condition?.maxDecisions) || '?'} decision cap · ${ranked.length} run${ranked.length === 1 ? '' : 's'}`
       : 'official cohort: none';
-    $('#ledgerTitle').textContent = board ? 'Local results' : 'Leaderboard';
+    $('#localSection').hidden = !hasLocal;
     renderCounter();
     renderFilters();
     renderLedger();
+    renderBoard();
     renderMilestones();
   }
 
   // ---------- verified boards (board.json) ----------
 
-  const BOARDS = [
-    { track: 'model', title: 'Models', effort: 'tokens', label: (b) => short(b.model), effortOf: (b) => b.tokens },
-    { track: 'agent', title: 'Agents', effort: 'decisions', label: (b) => b.agentLabel || short(b.model), effortOf: (b) => b.decisions },
-  ];
+  const BOARD_FILTERS = [['all', 'All'], ['model', 'Standard harness'], ['agent', 'Own agents']];
 
   function handleCell(login) {
     const h = String(login ?? '');
@@ -433,39 +453,65 @@
       + `<img class="avatar" src="https://github.com/${esc(h)}.png?size=40" width="20" height="20" alt="" loading="lazy">@${esc(h)}</a>`;
   }
 
-  function boardTable(spec, rows) {
-    if (!rows.length) return '<p class="empty">No verified submissions yet.</p>';
-    const max = Math.max(1, ...rows.map((r) => num(r.best?.score)));
-    const body = rows.map((r, i) => {
-      const b = r.best || {};
-      const label = spec.label(b);
-      return `
-      <tr>
-        <td class="num">${i + 1}</td>
-        <td>${handleCell(b.github)}</td>
-        <td class="model" title="${esc(spec.track === 'model' ? b.model : label)}">${esc(label)}</td>
-        <td>${esc(b.harness)}</td>
-        <td class="num"><b>${num(b.score)}</b></td>
-        <td>${wire(num(b.score) / max)}</td>
-        <td>${b.verified === true ? '<span class="badge" title="replayed by CI">verified</span>' : ''}</td>
-        <td class="attempts">best of ${num(r.attempts)}</td>
-        <td class="num">${fmt(spec.effortOf(b))}</td>
-      </tr>`;
-    }).join('');
-    return `<div class="table-wrap"><table><thead><tr>`
-      + `<th>#</th><th>player</th><th>${spec.track === 'model' ? 'model' : 'agent'}</th><th>harness</th>`
-      + `<th class="num">score</th><th>wire</th><th></th><th></th><th class="num">${spec.effort}</th>`
-      + `</tr></thead><tbody>${body}</tbody></table></div>`;
+  // Normalise a board.json row (or the human contestant) into one display shape.
+  function boardEntry(r) {
+    const b = r.best || {};
+    const agent = r.track === 'agent';
+    const label = String(r.setup ?? '').replace(/^agent:/, '') || b.agentLabel || '';
+    return {
+      model: String(r.model ?? b.model ?? ''),
+      selfReported: r.modelSelfReported === true,
+      setup: agent ? `own agent: ${label}` : String(r.setup ?? b.harness ?? ''),
+      score: num(b.score), ticks: b.ticks, decisions: b.decisions,
+      tokens: b.tokens === null || b.tokens === undefined ? null : num(b.tokens),
+      github: b.github, verified: b.verified === true, attempts: num(r.attempts),
+      runId: String(b.runId ?? ''),
+    };
   }
 
-  function renderBoards() {
-    const el = $('#boards');
-    if (!board) { el.hidden = true; el.innerHTML = ''; return; }
-    el.hidden = false;
-    el.innerHTML = BOARDS.map((spec) => {
-      const rows = Array.isArray(board.tracks[spec.track]) ? board.tracks[spec.track].filter((r) => r && r.best) : [];
-      return `<section class="panel"><h2>${esc(spec.title)}</h2><hr>${boardTable(spec, rows)}</section>`;
-    }).join('');
+  function humanEntry() {
+    return {
+      human: true, model: 'you', selfReported: false, setup: 'mouse', score: humanScore(clicks),
+      ticks: null, decisions: null, tokens: 0, github: null, verified: false, attempts: 0, runId: HUMAN_ID,
+    };
+  }
+
+  function cmpEntry(a, b) {
+    return (b.score - a.score) || (num(a.ticks) - num(b.ticks)) || (num(a.decisions) - num(b.decisions));
+  }
+
+  function renderBoard() {
+    const chips = $('#boardFilters');
+    chips.innerHTML = BOARD_FILTERS
+      .map(([k, label]) => `<button type="button" class="${k === boardActive ? 'active' : ''}" data-filter="board:${esc(k)}">${esc(label)}</button>`)
+      .join('');
+    const rows = boardRows().filter((r) => boardActive === 'all' || r.track === boardActive).map(boardEntry);
+    if (clicks > 0 && boardActive === 'all') {
+      const h = humanEntry();
+      let at = rows.findIndex((r) => cmpEntry(h, r) < 0);
+      if (at === -1) at = rows.length;
+      rows.splice(at, 0, h);
+    }
+    const max = Math.max(1, ...rows.map((r) => r.score));
+    let rank = 0;
+    const dash = '\u2014';
+    $('#board').innerHTML = rows.map((r) => {
+      if (!r.human) rank++;
+      return `
+      <tr class="${r.human ? 'row-button human' : ''}"${r.human ? ` data-run-id="${esc(HUMAN_ID)}"` : ''}>
+        <td class="num">${r.human ? dash : rank}</td>
+        <td class="model" title="${esc(r.model)}">${esc(r.human ? r.model : scrambled(short(r.model)))}${r.selfReported ? ' <span class="sr" title="model name declared by the participant, not verified">self-reported</span>' : ''}</td>
+        <td class="setup harness-cell">${esc(r.human ? r.setup : scrambled(r.setup))}</td>
+        <td class="num"><b>${r.score}</b></td>
+        <td>${wire(r.score / max)}</td>
+        <td class="num">${r.ticks === null || r.ticks === undefined ? dash : fmt(r.ticks)}</td>
+        <td class="num">${r.decisions === null || r.decisions === undefined ? dash : fmt(r.decisions)}</td>
+        <td class="num">${r.tokens === null ? dash : fmt(r.tokens)}</td>
+        <td>${r.human ? 'you' : handleCell(r.github)}</td>
+        <td>${r.verified ? '<span class="badge" title="replayed by CI">verified</span>' : ''}</td>
+        <td class="attempts">${r.attempts ? `best of ${r.attempts}` : ''}</td>
+      </tr>`;
+    }).join('') || `<tr><td colspan="11">${board ? 'No verified submissions match this filter yet.' : 'No leaderboard data yet. Press the button above to be the first contestant.'}</td></tr>`;
   }
 
   function renderCounter() {
@@ -497,38 +543,39 @@
   }
 
   function renderLedger() {
-    const rows = filtered().slice();
-    let humanAt = -1;
-    if (clicks > 0) {
-      const h = humanRow();
-      humanAt = rows.findIndex((r) => compareRuns(h, r) < 0);
-      if (humanAt === -1) humanAt = rows.length;
-      rows.splice(humanAt, 0, h);
-    }
+    const rows = filtered();
     const max = Math.max(1, ...rows.map((r) => num(r.primaryScore)));
     let rank = 0;
     $('#ledger').innerHTML = rows.map((r) => {
-      const human = r.runId === HUMAN_ID;
-      if (!human) rank++;
+      rank++;
       return `
-      <tr class="row-button${human ? ' human' : ''}" data-run-id="${esc(r.runId)}">
-        <td class="num">${human ? '—' : rank}</td>
-        <td class="model" title="${esc(r.model)}">${esc(human ? r.model : scrambled(short(r.model)))}</td>
-        <td class="harness-cell">${esc(human ? r.harness : scrambled(r.harness))}</td>
+      <tr class="row-button" data-run-id="${esc(r.runId)}">
+        <td class="num">${rank}</td>
+        <td class="model" title="${esc(r.model)}">${esc(scrambled(short(r.model)))}</td>
+        <td class="harness-cell">${esc(scrambled(r.harness))}</td>
         <td class="num">${esc(r.seed ?? '')}</td>
         <td class="num"><b>${num(r.primaryScore)}</b></td>
         <td>${wire(num(r.primaryScore) / max)}</td>
         <td>${esc(r.status)}</td>
-        <td class="num">${human ? '—' : fmt(r.ticksUsed)}</td>
+        <td class="num">${fmt(r.ticksUsed)}</td>
         <td class="num">${fmt(totalTokens(r))}</td>
       </tr>`;
-    }).join('') || `<tr><td colspan="9">${ranked.length ? 'No runs match this filter.' : 'No ranked runs yet. Press the button above to be the first contestant.'}</td></tr>`;
+    }).join('') || `<tr><td colspan="9">${ranked.length ? 'No runs match this filter.' : 'No local runs yet.'}</td></tr>`;
+  }
+
+  // Runs the human is compared against: the verified board when present, else the local cohort.
+  function contenders() {
+    const rows = boardRows();
+    if (!rows.length) return ranked;
+    return rows.map(boardEntry).map((e) => ({
+      runId: e.runId, model: e.model, primaryScore: e.score, status: 'ok', ticksUsed: num(e.ticks), tokens: { prompt: e.tokens ?? 0, completion: 0 },
+    })).sort(compareRuns);
   }
 
   function showDetail(id) {
-    const el = $('#detail');
     if (id === HUMAN_ID) {
-      const next = ranked.slice().reverse().find((r) => num(r.primaryScore) > humanScore(clicks));
+      const el = $('#boardDetail');
+      const next = contenders().slice().reverse().find((r) => num(r.primaryScore) > humanScore(clicks));
       const need = next ? clicksNeededFor(num(next.primaryScore)) : 0;
       el.classList.add('show');
       el.innerHTML = `
@@ -545,6 +592,7 @@
         </dl>`;
       return;
     }
+    const el = $('#detail');
     const r = ranked.find((x) => x.runId === id) || observed.find((x) => x.runId === id);
     if (!r) return;
     const milestones = Object.entries(r.milestones || {})
@@ -610,19 +658,20 @@
 
   function makeClip() {
     const before = humanScore(clicks);
-    const passedBefore = ranked.filter((r) => num(r.primaryScore) < before || (num(r.primaryScore) === before && totalTokens(r) > 0)).length;
+    const pool = contenders();
+    const passedBefore = pool.filter((r) => num(r.primaryScore) < before || (num(r.primaryScore) === before && totalTokens(r) > 0)).length;
     clicks++;
     saveClicks();
     const after = humanScore(clicks);
-    const passed = ranked.filter((r) => num(r.primaryScore) < after || (num(r.primaryScore) === after && totalTokens(r) > 0));
+    const passed = pool.filter((r) => num(r.primaryScore) < after || (num(r.primaryScore) === after && totalTokens(r) > 0));
     if (QUIPS[clicks]) say(QUIPS[clicks]);
     if (passed.length > passedBefore) {
       const beaten = passed.slice().sort(compareRuns)[0];
       say(beaten.status === 'crashed'
         ? `You overtook ${short(beaten.model)}. In fairness, it had crashed.`
         : `You overtook ${short(beaten.model)}. It used ${fmt(totalTokens(beaten))} tokens. You used none.`);
-    } else if (clicks % 37 === 0 && ranked.length) {
-      const next = ranked.slice().reverse().find((r) => num(r.primaryScore) > after);
+    } else if (clicks % 37 === 0 && pool.length) {
+      const next = pool.slice().reverse().find((r) => num(r.primaryScore) > after);
       if (next) {
         const need = clicksNeededFor(num(next.primaryScore));
         say(Number.isFinite(need)
@@ -635,8 +684,8 @@
     void counter.offsetWidth;
     counter.classList.add('bump');
     renderCounter();
-    renderLedger();
-    if ($('#detail').classList.contains('show') && $('#detail h3')?.textContent.startsWith('you')) showDetail(HUMAN_ID);
+    renderBoard();
+    if ($('#boardDetail').classList.contains('show')) showDetail(HUMAN_ID);
   }
 
   function convertLeaderboard() {
@@ -645,11 +694,13 @@
     document.body.classList.add('converting');
     say('Converting leaderboard into paperclips...');
     renderLedger();
+    renderBoard();
     setTimeout(() => {
       converting = false;
       document.body.classList.remove('converting');
       say('Conversion reversed. The benchmark committee has been notified.');
       renderLedger();
+      renderBoard();
     }, 4000);
   }
 
@@ -684,12 +735,18 @@
     if (target.closest('#convert')) { convertLeaderboard(); return; }
     if (target.closest('#resetClips')) {
       clicks = 0; saveClicks(); say('Paperclips reset. The models remember.');
-      renderCounter(); renderLedger(); $('#detail').classList.remove('show');
+      renderCounter(); renderBoard(); $('#boardDetail').classList.remove('show');
       return;
     }
     const filterBtn = target.closest('[data-filter]');
     if (filterBtn) {
-      active = filterBtn.getAttribute('data-filter') || 'all';
+      const value = filterBtn.getAttribute('data-filter') || 'all';
+      if (value.startsWith('board:')) {
+        boardActive = value.slice(6) || 'all';
+        renderBoard();
+        return;
+      }
+      active = value;
       renderFilters();
       renderLedger();
       $('#cohortNote').textContent = `view: ${active} · ${filtered().length} run${filtered().length === 1 ? '' : 's'}`;

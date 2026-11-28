@@ -1,3 +1,4 @@
+import { resolveWaitTicks, type EnvConfig } from "@pb/env";
 import { getHarness, type Harness } from "@pb/harnesses";
 import { computeConditionId, summarizeLines, type RunCondition } from "@pb/score";
 import type { OfficialConfig } from "./official.js";
@@ -99,7 +100,33 @@ export function checkIntegrity(events: Ev[], summary: Ev | undefined, track: "mo
     if (typeof a.result !== "string") errors.push(`log: seq ${a.seq} action.result missing`);
   }
 
+  errors.push(...checkWaits(events, act, cond));
   if (track === "model") errors.push(...checkModelTrack(events, act, cond));
+  return errors;
+}
+
+/** Each action carries a waitTicks inside the condition's range; the clock never runs longer than that wait, and total time stays within maxTicks. */
+function checkWaits(events: Ev[], act: Map<number, Ev>, cond: RunCondition | undefined): string[] {
+  const errors: string[] = [];
+  const env = isRecord(cond?.env) ? (cond!.env as Partial<EnvConfig>) : undefined;
+  const min = env?.minWaitTicks, max = env?.maxWaitTicks, maxTicks = env?.maxTicks;
+  if (typeof min !== "number" || typeof max !== "number" || typeof maxTicks !== "number") {
+    return ["wait: condition.env lacks minWaitTicks, maxWaitTicks or maxTicks"];
+  }
+  for (const a of act.values()) {
+    const w = a.waitTicks;
+    if (typeof w !== "number" || !Number.isInteger(w) || w < min || w > max) errors.push(`wait: seq ${a.seq} waitTicks ${String(w)} is not an integer in [${min}, ${max}]`);
+  }
+  const seqs = [...act.keys()].sort((x, y) => x - y);
+  const end = events.find((e) => e.t === "run_end");
+  seqs.forEach((seq, i) => {
+    const a = act.get(seq)!;
+    const nextClock = i + 1 < seqs.length ? act.get(seqs[i + 1]!)!.clockMs : end?.clockMs;
+    if (typeof a.waitTicks !== "number" || typeof a.clockMs !== "number" || typeof nextClock !== "number") return;
+    // A wait may end early (wakeup trigger, run end) but never late.
+    if ((nextClock - a.clockMs) / 10 > a.waitTicks) errors.push(`wait: seq ${seq} ran ${(nextClock - a.clockMs) / 10} ticks, longer than its waitTicks ${a.waitTicks}`);
+  });
+  if (end && typeof end.clockMs === "number" && end.clockMs / 10 > maxTicks) errors.push(`wait: run used ${end.clockMs / 10} ticks, over maxTicks ${maxTicks}`);
   return errors;
 }
 
@@ -149,6 +176,8 @@ function checkModelTrack(events: Ev[], act: Map<number, Ev>, cond: RunCondition 
     if (attempts.length > repairLimit + 1) errors.push(`parse: seq ${seq} has ${attempts.length} attempts, limit is ${repairLimit + 1}`);
     if (a.source === "fallback_noop") {
       if (stable(a.action) !== stable({ type: "noop" })) errors.push(`parse: seq ${seq} fallback_noop action is not {type:"noop"}`);
+      const fenv = isRecord(cond?.env) ? (cond!.env as EnvConfig) : undefined;
+      if (fenv && a.waitTicks !== resolveWaitTicks(fenv)) errors.push(`parse: seq ${seq} fallback_noop waitTicks must be the default ${resolveWaitTicks(fenv)}`);
       if (a.fromAttempt != null) errors.push(`parse: seq ${seq} fallback_noop must have fromAttempt null`);
       attempts.forEach((r) => {
         const p = parseReply(harness, r);
@@ -159,7 +188,14 @@ function checkModelTrack(events: Ev[], act: Map<number, Ev>, cond: RunCondition 
       if (!r) { errors.push(`parse: seq ${seq} references missing llm_resp attempt ${String(a.fromAttempt)}`); continue; }
       const p = parseReply(harness, r);
       if (!p.ok) errors.push(`parse: seq ${seq} llm_resp attempt ${r.attempt} does not parse (${p.error})`);
-      else if (stable(p.action) !== stable(a.action)) errors.push(`parse: seq ${seq} logged action ${stable(a.action)} != parsed ${stable(p.action)}`);
+      else {
+        if (stable(p.action) !== stable(a.action)) errors.push(`parse: seq ${seq} logged action ${stable(a.action)} != parsed ${stable(p.action)}`);
+        const env = isRecord(cond?.env) ? (cond!.env as EnvConfig) : undefined;
+        if (env && typeof env.cadenceTicks === "number" && typeof env.minWaitTicks === "number" && typeof env.maxWaitTicks === "number") {
+          const expected = resolveWaitTicks(env, p.waitTicks);
+          if (a.waitTicks !== expected) errors.push(`parse: seq ${seq} logged waitTicks ${String(a.waitTicks)} != parsed ${expected}`);
+        }
+      }
       for (const prev of attempts.filter((x) => x.attempt < r.attempt)) {
         if (parseReply(harness, prev).ok) errors.push(`parse: seq ${seq} attempt ${prev.attempt} was valid but a later attempt was used`);
       }
@@ -196,6 +232,7 @@ export function checkSummary(lines: string[], summary: Ev): { errors: string[]; 
   num("primaryScore", summary.primaryScore, re.primaryScore);
   num("totalClips", summary.totalClips, re.totalClips);
   num("ticksUsed", summary.ticksUsed, re.ticksUsed);
+  if (summary.decisions !== undefined) num("decisions", summary.decisions, re.decisions);
   if (summary.status !== re.status) errors.push(`summary: status is ${String(summary.status)} in summary.json but ${String(re.status)} in the log`);
   if (stable(summary.milestones) !== stable(re.milestones)) errors.push("summary: milestones differ from the log");
   num("tokens.prompt", summary.tokens?.prompt, re.tokens.prompt);

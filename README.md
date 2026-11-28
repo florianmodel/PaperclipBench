@@ -22,7 +22,7 @@ A milestone-ladder composite score (0–1000 base points) plus a clip bonus:
 | `endgame` | 200 |
 
 - **Clip bonus**: `min(200, floor(40 · log10(1 + totalClips)))`.
-- **Tiebreakers**: equal primary scores rank by fewer tokens used, then fewer game ticks.
+- **Tiebreakers**: equal scores rank by fewer game ticks used, then fewer decisions. Tokens are reported but not used, because agent runs can't count them.
 - **Status outcomes**: `completed_endgame`, `completed_max`, `stuck`, `budget_exhausted`, `crashed`.
 
 ## Benchmark conditions
@@ -32,7 +32,7 @@ The fairness contract every run is held to:
 - **Vanilla game mirror, self-hosted.** A stock copy of Universal Paperclips is fetched once via `pnpm setup:game` from a pinned commit of a third-party GitHub mirror ([`jgmize/paperclips`](https://github.com/jgmize/paperclips)) and served locally by the harness. The game files' sha256 is pinned too: setup refuses a download that doesn't match, and runs refuse an installed copy whose files were edited.
 - **Deterministic virtual clock.** The page's timers are replaced by a virtual clock: game time moves only when the runner advances it, never while a model is thinking or because a machine is faster. Together with the seeded RNG, a run is fully determined by its seed and the actions taken at each tick, so any run can be replayed exactly. `pnpm tsx packages/runner/scripts/determinism.ts` checks this.
 - **Identical action vocabulary & observation harnesses for all models.** Within a harness, every model sees the same snapshot content (including the result of its previous action) and can take only the same whitelisted actions. Harnesses differ only in format.
-- **Decision cadence + wakeups.** Decisions happen every 300 game ticks, or earlier when a wakeup trigger fires (`new_project_visible`, `stage_change`, `wire_exhausted`; checked every 25 ticks). A run counts as stuck after 6,000 ticks without any state change.
+- **Game-time budget, chosen by the player.** Each decision is an action plus how long to let the game run before the next one: 100 to 10,000 ticks, default 300. A wait ends early when a wakeup trigger fires (`new_project_visible`, `stage_change`, `wire_exhausted`; checked every 25 ticks). A run gets 400 decisions and 3,000,000 game ticks, whichever runs out first, so managing time is part of the skill. A run counts as stuck after 6,000 ticks without any state change.
 - **Per-run caps.** Default limits: 400 decisions, 1,200 LLM calls (always 3 × the decision budget, so reply-repair retries don't eat into decisions), 2M total tokens, $10 estimated spend. The cap is checked before each call, so the last allowed reply is always used.
 - **Fixed sampling.** Every request uses temperature 0.2 and `max_tokens` 4096.
 - **Scripted-bot gate as environment proof.** The scripted integration gate must reach stage 2 before model runs are trusted. It fails if the game mirror is missing. This verifies the stage-1 path, not full-game completion; later stages need separate validation before making full-game claims.
@@ -99,11 +99,11 @@ Fetch and follow the instructions at https://raw.githubusercontent.com/florianmo
 
 Or by hand:
 
-- **Agent track:** your own agent plays, one action at a time: `pnpm play start --seed=1 --label="<agent / model>"`, then `pnpm play observe`, `pnpm play act '<action JSON>'` and `pnpm play end`.
-- **Model track:** run `pnpm bench` for a registry model with your own API key.
+- **Standard harness:** run `pnpm bench` for a registry model with your own API key. Every model gets the same prompts and rules, and tokens are counted.
+- **Own agent:** your own agent plays, one action at a time, with whatever scaffolding it likes: `pnpm play start --seed=1 --model=<the model behind it> --label="<agent name>"`, then `pnpm play observe`, `pnpm play act '<action JSON>' --wait=<ticks>` and `pnpm play end`. The model is self-reported and marked as such.
 - **Submit:** `pnpm submit <runId>` replays the run locally, scans for secrets and opens a pull request from your fork. CI replays it again against the pinned game, without running any code from the pull request, and merges are published to the leaderboard on GitHub Pages.
 
-Each model (or each person and agent) shows only its best verified run, together with how many attempts there were. What verification proves: the logged actions produce exactly the claimed result under the official conditions, and each model action is what the harness parser reads from the logged reply. It cannot prove which provider generated those replies; that rests on the submitter's GitHub identity. See [docs/participation.md](docs/participation.md) for the full design.
+There is one leaderboard. Each row is a model plus a setup (a standard harness, or "own agent: <name>"), owned by the GitHub user who submitted it, and shows only the best verified run for that pair, together with how many attempts there were. What verification proves: the logged actions produce exactly the claimed result under the official conditions, and each model action is what the harness parser reads from the logged reply. It cannot prove which provider generated those replies; that rests on the submitter's GitHub identity. See [docs/participation.md](docs/participation.md) for the full design.
 
 ## Providers
 
@@ -160,7 +160,7 @@ Use an absolute results path because the package command runs from `packages/sco
 pnpm web        # serves apps/web + results/ at http://127.0.0.1:4173
 ```
 
-`results/results.json` is the single data artifact (leaderboard rows sorted by score, then tokens, then ticks); the ranking and headline numbers come only from it. When served by `pnpm web`, an extra unranked list of every run found under `results/` is shown too. The page is dependency-free static HTML using relative paths, deployable to any static host (or sub-path) next to a committed `results.json`.
+`results/results.json` is the single data artifact (rows sorted by score, then fewer ticks, then fewer decisions); the ranking and headline numbers come only from it. When served by `pnpm web`, an extra unranked list of every run found under `results/` is shown too. The page is dependency-free static HTML using relative paths, deployable to any static host (or sub-path) next to a committed `results.json`.
 
 ### Cheap / free models
 
@@ -183,6 +183,6 @@ See [the execution plan](docs/benchmark-execution-plan.md) for setup, gates, iso
 ## Known limitations
 
 - Text-only observation harnesses in v1; no vision.
-- Under the default 400-decision budget, LLM runs observed so far stop around `projects_open`; stage 2 needs far more decisions. Until the budget is raised, scores mostly reflect the clip bonus, which tops out at 100k clips.
+- Reaching stage 2 takes well over a million game ticks. Runs under the earlier fixed 300-tick cadence (120,000 ticks in total) never got past `projects_open`; the 3,000,000-tick budget with player-chosen waits is meant to make the later stages reachable, but no model has been measured under it yet.
 - The game comes from a third-party mirror; if it disappears, reproduction needs another copy that matches the pinned content hash.
 - Registry prices are estimates; treat USD figures as approximate.

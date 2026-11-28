@@ -78,3 +78,19 @@ describe("narrated harness parse", () => {
     expect(r.ok).toBe(false);
   });
 });
+
+describe("narrated harness wait", () => {
+  it("accepts an optional wait in the JSON reply, with or without prose around it", () => {
+    expect(h.parse('Waiting for wire. {"type":"noop","wait":5000}')).toEqual({ ok: true, action: { type: "noop" }, waitTicks: 5000 });
+    expect(h.parse('{"type":"noop"}')).toEqual({ ok: true, action: { type: "noop" } });
+    expect(h.parse("noop")).toEqual({ ok: true, action: { type: "noop" } });
+  });
+  it("rejects a non-numeric wait", () => {
+    expect(h.parse('{"type":"noop","wait":"x"}').ok).toBe(false);
+  });
+  it("shows the budget line and explains waits in the prompt", () => {
+    const out = h.render(snapFixture(), null, { decisionsUsed: 3, decisionsLeft: 397, ticksUsed: 900, ticksLeft: 2_999_100 });
+    expect(out).toContain("Decisions: 3 used, 397 left | Game ticks: 900 used, 2,999,100 left");
+    expect(h.systemPrompt()).toContain('"wait"');
+  });
+});

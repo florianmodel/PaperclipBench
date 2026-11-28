@@ -8,55 +8,57 @@ import { buildBoard, buildBoardFromEntries, type BoardBest, type SubmissionEntry
 function best(over: Partial<BoardBest>): BoardBest {
   return {
     runId: "r", github: "alice", model: "m", harness: "narrated", seed: 1, score: 100, milestones: {},
-    totalClips: 0, ticks: 1000, decisions: 100, tokens: 5000, usd: 0, submittedAt: "2026-01-01T00:00:00Z", verified: true,
+    totalClips: 0, ticks: 1000, decisions: 100, tokens: 5000 as number | null, usd: 0, submittedAt: "2026-01-01T00:00:00Z", verified: true,
     ...over,
   };
 }
 const model = (over: Partial<BoardBest>): SubmissionEntry => ({ track: "model", best: best(over) });
 const agent = (over: Partial<BoardBest>): SubmissionEntry => ({ track: "agent", best: best(over) });
 
-describe("model track", () => {
-  it("groups by (model, harness), picks the best, counts attempts and contributors", () => {
+describe("single leaderboard", () => {
+  it("groups model rows by (model, harness), picks the best, counts attempts and contributors", () => {
     const b = buildBoardFromEntries([
       model({ runId: "a", score: 100, github: "alice" }),
       model({ runId: "b", score: 150, github: "bob" }),
       model({ runId: "c", score: 120, github: "alice" }),
       model({ runId: "d", score: 90, harness: "tools" }),
     ]);
-    expect(b.tracks.model).toHaveLength(2);
-    const top = b.tracks.model[0]!;
+    expect(b.rows).toHaveLength(2);
+    const top = b.rows[0]!;
+    expect(top).toMatchObject({ key: "m | narrated", track: "model", model: "m", setup: "narrated", modelSelfReported: false, attempts: 3 });
     expect(top.best.runId).toBe("b");
-    expect(top.attempts).toBe(3);
     expect(top.contributors).toEqual(["alice", "bob"]);
-    expect(b.tracks.model[1]!.best.runId).toBe("d");
+    expect(b.rows[1]!.best.runId).toBe("d");
   });
 
-  it("breaks ties by tokens asc then ticks asc", () => {
+  it("ticks decide a score tie, then decisions; tokens are ignored", () => {
     const b = buildBoardFromEntries([
-      model({ runId: "a", model: "x", score: 100, tokens: 900 }),
-      model({ runId: "b", model: "y", score: 100, tokens: 500, ticks: 9 }),
-      model({ runId: "c", model: "z", score: 100, tokens: 500, ticks: 5 }),
+      model({ runId: "a", model: "x", score: 100, ticks: 9, tokens: 1 }),
+      model({ runId: "b", model: "y", score: 100, ticks: 5, decisions: 50, tokens: 900 }),
+      model({ runId: "c", model: "z", score: 100, ticks: 5, decisions: 40, tokens: 900 }),
     ]);
-    expect(b.tracks.model.map((r) => r.best.runId)).toEqual(["c", "b", "a"]);
+    expect(b.rows.map((r) => r.best.runId)).toEqual(["c", "b", "a"]);
   });
 
-  it("within a key, equal score prefers fewer tokens", () => {
-    const b = buildBoardFromEntries([model({ runId: "a", tokens: 9 }), model({ runId: "b", tokens: 3 })]);
-    expect(b.tracks.model[0]!.best.runId).toBe("b");
-  });
-});
-
-describe("agent track", () => {
-  it("keys on (github, agentLabel) and ties on decisions then ticks", () => {
+  it("within a key, picks by score, ticks, decisions", () => {
     const b = buildBoardFromEntries([
-      agent({ runId: "a", github: "al", agentLabel: "Claude Code", score: 200, decisions: 80 }),
-      agent({ runId: "b", github: "al", agentLabel: "Claude Code", score: 200, decisions: 60 }),
-      agent({ runId: "c", github: "al", agentLabel: "Codex", score: 200, decisions: 70, ticks: 1 }),
-      agent({ runId: "d", github: "bo", agentLabel: "Claude Code", score: 300 }),
+      model({ runId: "a", ticks: 9 }), model({ runId: "b", ticks: 3, decisions: 9 }), model({ runId: "c", ticks: 3, decisions: 2 }),
     ]);
-    expect(b.tracks.agent.map((r) => r.best.runId)).toEqual(["d", "b", "c"]);
-    expect(b.tracks.agent[1]!.attempts).toBe(2);
-    expect(b.tracks.model).toEqual([]);
+    expect(b.rows[0]!.best.runId).toBe("c");
+  });
+
+  it("keeps a model row and an agent row with the same model separate", () => {
+    const b = buildBoardFromEntries([
+      model({ runId: "m1", model: "claude", score: 100 }),
+      agent({ runId: "a1", model: "claude", agentLabel: "Claude Code", score: 200, tokens: null }),
+      agent({ runId: "a2", model: "claude", agentLabel: "Claude Code", score: 150, github: "bo", tokens: null }),
+      agent({ runId: "a3", model: "claude", agentLabel: "Codex", score: 10, tokens: null }),
+    ]);
+    expect(b.rows.map((r) => r.key)).toEqual(["claude | agent:Claude Code", "claude | narrated", "claude | agent:Codex"]);
+    const [ag, mo] = b.rows;
+    expect(ag).toMatchObject({ track: "agent", modelSelfReported: true, setup: "agent:Claude Code", attempts: 2, contributors: ["alice", "bo"] });
+    expect(ag!.best.tokens).toBeNull();
+    expect(mo).toMatchObject({ track: "model", modelSelfReported: false });
   });
 });
 
@@ -81,21 +83,30 @@ describe("buildBoard from disk", () => {
     const warnings: string[] = [];
     const b = await buildBoard({ submissionsDir: root, warn: (m) => warnings.push(m) });
     expect(b.configVersion).toBe("v9");
-    expect(b.tracks.model).toHaveLength(1);
-    const r = b.tracks.model[0]!.best;
+    expect(b.rows).toHaveLength(1);
+    const r = b.rows[0]!.best;
     expect(r).toMatchObject({ runId: "r1", score: 55, tokens: 15, ticks: 7, decisions: 2, verified: true });
     expect(warnings).toHaveLength(2);
+  });
+
+  it("agent rows: self-declared model, legacy 'external' becomes unknown, tokens null", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "pb-board-"));
+    put(root, "agent", "a1", { schema: 1, track: "agent", github: "a", runId: "a1", agentLabel: "CC" }, { model: "external", primaryScore: 1, tokens: { prompt: 5, completion: 5 } });
+    put(root, "agent", "a2", { schema: 1, track: "agent", github: "a", runId: "a2", agentLabel: "CC" }, { model: "opus", primaryScore: 2 });
+    const b = await buildBoard({ submissionsDir: root, warn: () => {} });
+    expect(b.rows.map((r) => r.key)).toEqual(["opus | agent:CC", "unknown | agent:CC"]);
+    expect(b.rows[1]!.best.tokens).toBeNull();
   });
 
   it("drops entries that fail re-verification", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "pb-board-"));
     put(root, "model", "r1", { schema: 1, track: "model", github: "a", runId: "r1", model: "m", harness: "h" }, { primaryScore: 1 });
     const b = await buildBoard({ submissionsDir: root, verify: async () => ({ ok: false, errors: ["nope"] }), warn: () => {} });
-    expect(b.tracks.model).toEqual([]);
+    expect(b.rows).toEqual([]);
   });
 
   it("handles a missing submissions directory", async () => {
     const b = await buildBoard({ submissionsDir: "/nonexistent-pb" });
-    expect(b.tracks).toEqual({ model: [], agent: [] });
+    expect(b.rows).toEqual([]);
   });
 });

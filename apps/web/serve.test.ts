@@ -143,14 +143,15 @@ describe("/board.json", () => {
     putJson(path.join(run, "summary.json"), { primaryScore: 42, tokens: { prompt: 1, completion: 2 } });
     const { status, body } = await fetchBoard(dir);
     expect(status).toBe(200);
-    expect(body.tracks.model[0].best).toMatchObject({ github: "alice", score: 42, tokens: 3 });
-    expect(body.tracks.agent).toEqual([]);
+    expect(body.rows).toHaveLength(1);
+    expect(body.rows[0]).toMatchObject({ key: "m | narrated", track: "model", setup: "narrated" });
+    expect(body.rows[0].best).toMatchObject({ github: "alice", score: 42, tokens: 3 });
   });
 
   it("returns an empty board when there are no submissions", async () => {
     const { status, body } = await fetchBoard(path.join(tmp("paperclip-subs-"), "missing"));
     expect(status).toBe(200);
-    expect(body.tracks).toEqual({ model: [], agent: [] });
+    expect(body.rows).toEqual([]);
   });
 
   it("does not follow symlinked submission files", async () => {
@@ -162,6 +163,6 @@ describe("/board.json", () => {
     symlinkSync(path.join(outside, "submission.json"), path.join(run, "submission.json"));
     putJson(path.join(run, "summary.json"), { primaryScore: 1 });
     const { body } = await fetchBoard(dir);
-    expect(body.tracks.model).toEqual([]);
+    expect(body.rows).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { Snapshot, ProjectObs } from "@pb/env";
-import type { Harness, LastAction } from "./types.js";
+import { DEFAULT_ENV, DEFAULT_MAX_DECISIONS, type Snapshot, type ProjectObs } from "@pb/env";
+import type { Budget, Harness, LastAction } from "./types.js";
 
 export function fmt(n: number): string {
   if (n !== 0 && (Math.abs(n) >= 1e7 || Math.abs(n) < 1e-3)) return n.toExponential(3);
@@ -22,7 +22,7 @@ export function lastActionText(last: LastAction): string {
 }
 
 /** Bump when any harness render template changes shape. */
-export const TEMPLATE_REV = "2";
+export const TEMPLATE_REV = "3";
 
 /** Hash of the harness's prompt/template text; part of the run condition. */
 export function promptFingerprint(h: Harness): string {
@@ -30,4 +30,26 @@ export function promptFingerprint(h: Harness): string {
     .update(JSON.stringify([h.id, TEMPLATE_REV, h.systemPrompt()]))
     .digest("hex")
     .slice(0, 16);
+}
+
+export function budgetLine(b: Budget): string {
+  return `Decisions: ${fmt(b.decisionsUsed)} used, ${fmt(b.decisionsLeft)} left | Game ticks: ${fmt(b.ticksUsed)} used, ${fmt(b.ticksLeft)} left`;
+}
+
+/** Budget and wait rules, shared by every harness prompt (the numbers come from the run condition defaults). */
+export function waitRules(how: string): string {
+  const e = DEFAULT_ENV;
+  return `Time: each decision is one action plus how long the game then runs before your next decision. ${how} Allowed wait: ${e.minWaitTicks} to ${e.maxWaitTicks} game ticks (default ${e.cadenceTicks}; values outside the range are clamped). A wait also ends early if something important happens (a new project appears, the stage changes, wire runs out). The run ends after ${DEFAULT_MAX_DECISIONS} decisions or ${e.maxTicks.toLocaleString("en-US")} game ticks in total, whichever comes first. Every observation shows decisions and ticks used and left. Long waits early on waste game time; later in the run they let you save decisions.`;
+}
+
+/**
+ * Splits an optional top-level "wait" off a reply object so the rest can be
+ * validated as an action. A present but non-numeric wait is an error.
+ */
+export function splitWait(obj: unknown): { rest: unknown; waitTicks?: number; error?: string } {
+  if (obj === null || typeof obj !== "object" || Array.isArray(obj) || !("wait" in obj)) return { rest: obj };
+  const { wait, ...rest } = obj as Record<string, unknown>;
+  if (wait === undefined || wait === null) return { rest };
+  if (typeof wait !== "number" || !Number.isFinite(wait)) return { rest, error: '"wait" must be a number of game ticks' };
+  return { rest, waitTicks: Math.round(wait) };
 }

@@ -22,13 +22,13 @@ export function makeLog(condition = makeCondition()): { events: Ev[]; summary: E
     { t: "obs", seq: 1, ticks: 0, clockMs: 0, trigger: "cadence", snapHash: HASH },
     { t: "llm_req", seq: 1, attempt: 0, model: "m", reqHash: HASH },
     { t: "llm_resp", seq: 1, attempt: 0, usage, content: noop, toolCalls: null },
-    { t: "action", seq: 1, ticks: 0, clockMs: 0, action: { type: "noop" }, result: "ok", source: "llm", fromAttempt: 0 },
+    { t: "action", seq: 1, ticks: 0, clockMs: 0, waitTicks: 300, action: { type: "noop" }, result: "ok", source: "llm", fromAttempt: 0 },
     { t: "obs", seq: 2, ticks: 30, clockMs: 300, trigger: "cadence", snapHash: HASH },
     { t: "llm_req", seq: 2, attempt: 0, model: "m", reqHash: HASH },
     { t: "llm_resp", seq: 2, attempt: 0, usage, content: "garbage", toolCalls: null },
     { t: "llm_req", seq: 2, attempt: 1, model: "m", reqHash: HASH },
     { t: "llm_resp", seq: 2, attempt: 1, usage, content: noop, toolCalls: null },
-    { t: "action", seq: 2, ticks: 30, clockMs: 300, action: { type: "noop" }, result: "ok", source: "llm", fromAttempt: 1 },
+    { t: "action", seq: 2, ticks: 30, clockMs: 300, waitTicks: 300, action: { type: "noop" }, result: "ok", source: "llm", fromAttempt: 1 },
     { t: "run_end", reason: "max_decisions", ticks: 60, clockMs: 600, finalSnapHash: HASH, totals: { decisions: 2, totalClips: 0, usdEstimate: 0 } },
   ];
   const summary: Ev = {

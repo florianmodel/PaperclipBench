@@ -54,6 +54,32 @@ const REPAIR_LIMIT = DEFAULT_REPAIR_LIMIT;
 export const TEMPERATURE = 0.2;
 export const MAX_TOKENS = 4096;
 
+/**
+ * The run condition: everything that must match for two runs to be comparable.
+ * The single source for model runs, agent runs and `official.json`.
+ */
+export function buildCondition(
+  cfg: MatrixConfig,
+  gameRevision: string,
+  agent: RunCondition["agent"],
+  harness: Entry["harness"],
+): RunCondition {
+  return {
+    configVersion: cfg.configVersion,
+    maxDecisions: cfg.maxDecisions,
+    env: cfg.env,
+    caps: cfg.caps,
+    gameRevision,
+    timingPolicy: TIMING_POLICY,
+    agent,
+    harness,
+    temperature: TEMPERATURE,
+    maxTokens: MAX_TOKENS,
+    repairLimit: REPAIR_LIMIT,
+    promptHash: promptFingerprint(getHarness(harness)),
+  };
+}
+
 // "May I make another call?" - asked BEFORE each request so the reply to a
 // call that was allowed is always used. Independent of CapsAccountant.exceeded()
 // semantics.
@@ -144,20 +170,7 @@ export async function runEntry(
   const runId = computeRunId(entry, cfg.configVersion, "2", runIdConfig(entry, cfg, gameRevision, opts.agent));
   const runDir = path.join(resultsRoot, "runs", runId);
 
-  const condition: RunCondition = {
-    configVersion: cfg.configVersion,
-    maxDecisions: cfg.maxDecisions,
-    env: cfg.env,
-    caps: cfg.caps,
-    gameRevision,
-    timingPolicy: TIMING_POLICY,
-    agent: opts.agent,
-    harness: entry.harness,
-    temperature: TEMPERATURE,
-    maxTokens: MAX_TOKENS,
-    repairLimit: REPAIR_LIMIT,
-    promptHash: promptFingerprint(getHarness(entry.harness)),
-  };
+  const condition = buildCondition(cfg, gameRevision, opts.agent, entry.harness);
   // Claim the identity before any side effects. A second process or a killed
   // run cannot silently restart, reset budgets, or mix logs with a fresh game.
   await mkdir(path.dirname(runDir), { recursive: true });
@@ -170,7 +183,7 @@ export async function runEntry(
       prev = JSON.parse(await readFile(path.join(runDir, "summary.json"), "utf8"));
     } catch { /* no safely completed result */ }
     if (prev && prev.runId === runId &&
-      ["completed_endgame", "completed_max", "stuck", "budget_exhausted"].includes(prev.status ?? "") &&
+      ["completed_endgame", "completed_max", "completed_ticks", "stuck", "budget_exhausted"].includes(prev.status ?? "") &&
       typeof prev.primaryScore === "number" && Number.isFinite(prev.primaryScore) &&
       prev.condition && computeConditionId(prev.condition) === computeConditionId(condition)) {
       return { runId, status: prev.status!, primaryScore: prev.primaryScore };
@@ -236,6 +249,7 @@ export async function runEntry(
       const seq = ob.seq;
 
       let action: Action;
+      let waitTicks: number | undefined;
       let meta: ActMeta;
       let reply = "";
       let chosenTool: { id: string; name: string; args: string } | undefined;
@@ -245,6 +259,7 @@ export async function runEntry(
       } else {
         let parseError: string | null = null;
         action = { type: "noop" };
+        waitTicks = undefined;
         meta = { source: "fallback_noop", fromAttempt: null };
         for (let attempt = 0; attempt <= REPAIR_LIMIT; attempt++) {
           const messages: ChatMessage[] = parseError
@@ -292,6 +307,7 @@ export async function runEntry(
             harness.id === "tools" ? parseToolEnvelope(harness, res) : harness.parse(res.content);
           if (parsed.ok) {
             action = parsed.action;
+            waitTicks = parsed.waitTicks;
             reply = res.content;
             meta = { source: "llm", fromAttempt: attempt };
             if (harness.id === "tools" && res.toolCalls?.[0]) {
@@ -306,7 +322,7 @@ export async function runEntry(
         buffer.push(ob.rendered, reply, chosenTool);
       }
 
-      const r = await session.act(action, meta);
+      const r = await session.act(action, { ...meta, ...(waitTicks !== undefined && { waitTicks }) });
       if (llm) buffer.recordResult(`${r.result}${r.detail && r.detail !== r.result ? `: ${r.detail}` : ""}`);
       if (r.done) endReason = r.done;
     }

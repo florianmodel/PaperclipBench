@@ -11,9 +11,9 @@ import { scriptedDecision } from "../src/bots/scripted.js";
 const GAME_READY = existsSync(path.resolve(import.meta.dirname, "../../env/game/index2.html"));
 const DECISIONS = 60;
 
-async function play(seed: number): Promise<Record<string, unknown>[]> {
+async function play(seed: number, maxTicks?: number): Promise<Record<string, unknown>[]> {
   const root = mkdtempSync(path.join(tmpdir(), "paperclip-session-"));
-  const cfg = { ...DEFAULT_MATRIX, maxDecisions: DECISIONS, entries: [] };
+  const cfg = { ...DEFAULT_MATRIX, maxDecisions: DECISIONS, env: { ...DEFAULT_MATRIX.env, ...(maxTicks !== undefined && { maxTicks }) }, entries: [] };
   const harness = getHarness("json");
   const condition = {
     configVersion: cfg.configVersion, maxDecisions: cfg.maxDecisions, env: cfg.env, caps: cfg.caps,
@@ -26,7 +26,7 @@ async function play(seed: number): Promise<Record<string, unknown>[]> {
   let reason = null as Awaited<ReturnType<GameSession["act"]>>["done"];
   while (!reason) {
     const ob = await session.observe();
-    const r = await session.act(scriptedDecision(ob.snap), { source: "scripted", fromAttempt: null });
+    const r = await session.act(scriptedDecision(ob.snap), { source: "scripted", fromAttempt: null, ...(maxTicks === undefined && ob.seq % 3 === 0 && { waitTicks: 100 + ob.seq * 10 }), ...(maxTicks !== undefined && { waitTicks: 1000 }) });
     reason = r.done;
   }
   await session.end(reason);
@@ -64,5 +64,14 @@ describe("GameSession determinism", () => {
       expect(x.clockMs as number).toBeGreaterThanOrEqual(prev);
       prev = x.clockMs as number;
     }
+  });
+
+  it("ends with tick_budget when the game-time budget runs out, cutting the last wait", { timeout: 300_000 }, async () => {
+    if (!GAME_READY) return;
+    const ev = await play(1, 3500);
+    const actions = ev.filter((e) => e.t === "action");
+    expect(actions.map((a) => a.waitTicks)).toEqual([1000, 1000, 1000, 1000]);
+    const end = ev[ev.length - 1]!;
+    expect(end).toMatchObject({ t: "run_end", reason: "tick_budget", clockMs: 35_000 });
   });
 });

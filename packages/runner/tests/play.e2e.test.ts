@@ -15,7 +15,7 @@ describe("pnpm play (in-process daemon)", () => {
     if (!GAME_READY) return;
     const root = mkdtempSync(path.join(tmpdir(), "play-e2e-"));
     const stateDir = path.join(root, ".play");
-    const args = parseStartArgs(["--seed=1", "--label=e2e", `--results=${path.join(root, "results")}`], root);
+    const args = parseStartArgs(["--seed=1", "--label=e2e", "--model=test-model", `--results=${path.join(root, "results")}`], root);
     const d = await startDaemon(args, { stateDir });
     try {
       expect(await cmdObserve(stateDir)).toContain("Legal actions");
@@ -25,14 +25,24 @@ describe("pnpm play (in-process daemon)", () => {
         const out = await cmdAct(stateDir, a);
         expect(out).toContain("Action ");
       }
-      expect(await cmdStatus(stateDir)).toContain("Decisions: 10 used");
+      const waited = await cmdAct(stateDir, '{"type":"noop","wait":2000}');
+      expect(waited).toContain("Wait: up to 2000 ticks");
+      expect(waited).toContain("Game ticks:");
+      const clamped = await cmdAct(stateDir, "noop", 50_000);
+      expect(clamped).toContain("clamped");
+      const status = await cmdStatus(stateDir);
+      expect(status).toContain("Decisions: 12 used");
+      expect(status).toContain("Game ticks:");
       const out = await cmdEnd(stateDir);
       expect(out).toMatch(/pnpm submit [0-9a-f]{12}/);
       await d.close();
       expect(readState(stateDir)).toBeNull();
       const { runId, runDir } = d.state;
       const events = readFileSync(path.join(runDir, `${runId}.jsonl`), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
-      expect(events[0].meta).toMatchObject({ agent: "external", model: "external", agentLabel: "e2e" });
+      expect(events[0].meta).toMatchObject({ agent: "external", model: "test-model", agentLabel: "e2e" });
+      const waits = events.filter((e) => e.t === "action").map((e) => e.waitTicks);
+      expect(waits.slice(-3)).toEqual([2000, 10_000, 300]);
+      expect(events.find((e) => e.t === "run_end")).toMatchObject({ reason: "agent_stopped" });
       const r = await replayEvents(events);
       expect(r.errors).toEqual([]);
       expect(r.ok).toBe(true);

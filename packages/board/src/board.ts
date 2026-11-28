@@ -17,14 +17,22 @@ export interface BoardBest {
   totalClips: number;
   ticks: number;
   decisions: number;
-  tokens: number;
+  /** null for agent runs (not counted). */
+  tokens: number | null;
   usd: number;
   submittedAt: string;
   verified: true;
 }
 
 export interface BoardRow {
+  /** `${model} | ${setup}` */
   key: string;
+  track: Track;
+  model: string;
+  /** true for agent rows: the model name is self-declared by the participant. */
+  modelSelfReported: boolean;
+  /** harness id for model runs, `agent:<label>` for agent runs */
+  setup: string;
   best: BoardBest;
   attempts: number;
   contributors: string[];
@@ -33,7 +41,7 @@ export interface BoardRow {
 export interface Board {
   generatedAt: string;
   configVersion: string;
-  tracks: Record<Track, BoardRow[]>;
+  rows: BoardRow[];
 }
 
 export interface SubmissionEntry {
@@ -49,40 +57,44 @@ function str(v: unknown): string {
   return typeof v === "string" ? v : "";
 }
 
-export function boardKey(track: Track, e: BoardBest): string {
-  return track === "model" ? `${e.model} | ${e.harness}` : `@${e.github} | ${e.agentLabel ?? ""}`;
+export function setupOf(track: Track, e: BoardBest): string {
+  return track === "model" ? e.harness : `agent:${e.agentLabel ?? ""}`;
 }
 
-/** Negative when a ranks above b. */
-export function compareBest(track: Track, a: BoardBest, b: BoardBest): number {
-  const effort = track === "model" ? a.tokens - b.tokens : a.decisions - b.decisions;
-  return (b.score - a.score) || effort || (a.ticks - b.ticks) || a.runId.localeCompare(b.runId);
+export function boardKey(track: Track, e: BoardBest): string {
+  return `${e.model} | ${setupOf(track, e)}`;
+}
+
+/** Negative when a ranks above b: score desc, ticks asc, decisions asc. Tokens are not a tiebreak. */
+export function compareBest(a: BoardBest, b: BoardBest): number {
+  return (b.score - a.score) || (a.ticks - b.ticks) || (a.decisions - b.decisions) || a.runId.localeCompare(b.runId);
 }
 
 export function buildBoardFromEntries(entries: SubmissionEntry[], configVersion = "v2", now = new Date()): Board {
-  const board: Board = { generatedAt: now.toISOString(), configVersion, tracks: { model: [], agent: [] } };
-  for (const track of TRACKS) {
-    const groups = new Map<string, BoardBest[]>();
-    for (const e of entries.filter((x) => x.track === track)) {
-      const key = boardKey(track, e.best);
-      const list = groups.get(key) ?? [];
-      list.push(e.best);
-      groups.set(key, list);
-    }
-    const rows: BoardRow[] = [];
-    for (const [key, list] of groups) {
-      const sorted = list.slice().sort((a, b) => compareBest(track, a, b));
-      rows.push({
-        key,
-        best: sorted[0]!,
-        attempts: list.length,
-        contributors: [...new Set(list.map((x) => x.github))].sort(),
-      });
-    }
-    rows.sort((a, b) => compareBest(track, a.best, b.best) || a.key.localeCompare(b.key));
-    board.tracks[track] = rows;
+  const groups = new Map<string, { track: Track; list: BoardBest[] }>();
+  for (const e of entries) {
+    const key = boardKey(e.track, e.best);
+    const g = groups.get(key) ?? { track: e.track, list: [] };
+    g.list.push(e.best);
+    groups.set(key, g);
   }
-  return board;
+  const rows: BoardRow[] = [];
+  for (const [key, { track, list }] of groups) {
+    const sorted = list.slice().sort(compareBest);
+    const best = sorted[0]!;
+    rows.push({
+      key,
+      track,
+      model: best.model,
+      modelSelfReported: track === "agent",
+      setup: setupOf(track, best),
+      best,
+      attempts: list.length,
+      contributors: [...new Set(list.map((x) => x.github))].sort(),
+    });
+  }
+  rows.sort((a, b) => compareBest(a.best, b.best) || a.key.localeCompare(b.key));
+  return { generatedAt: now.toISOString(), configVersion, rows };
 }
 
 function countActions(gz: Buffer): number {
@@ -121,10 +133,12 @@ export async function readSubmission(dir: string, track: Track): Promise<Submiss
   if (!decisions) {
     try { decisions = countActions(await readRegular(path.join(dir, "events.jsonl.gz"))); } catch { decisions = 0; }
   }
+  const rawModel = str(sub.model) || str(summary.model);
+  const model = track === "agent" && (!rawModel || rawModel === "external") ? "unknown" : rawModel;
   const best: BoardBest = {
     runId,
     github,
-    model: str(sub.model) || str(summary.model),
+    model,
     harness: str(sub.harness) || str(summary.harness),
     ...(str(sub.agentLabel) ? { agentLabel: str(sub.agentLabel) } : {}),
     seed: num(sub.seed ?? summary.seed),
@@ -133,7 +147,7 @@ export async function readSubmission(dir: string, track: Track): Promise<Submiss
     totalClips: num(summary.totalClips),
     ticks: num(summary.ticksUsed),
     decisions,
-    tokens: num(tokens.prompt) + num(tokens.completion),
+    tokens: track === "agent" ? null : num(tokens.prompt) + num(tokens.completion),
     usd: num(summary.usdEstimate),
     submittedAt: str(sub.submittedAt),
     verified: true,
