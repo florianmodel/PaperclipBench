@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { loadEnvFile } from "./envfile.js";
-import { DEFAULT_MATRIX, type MatrixConfig } from "@pb/env";
+import { DEFAULT_MATRIX, capsForDecisions, type MatrixConfig } from "@pb/env";
 import { PROVIDERS, getModel, type ProviderId } from "@pb/agents";
 import { runEntry, type RunResult } from "./runner.js";
 
@@ -72,6 +72,7 @@ export async function main(argv: string[] = process.argv.slice(2), runner: typeo
   const matrix: MatrixConfig = {
     ...DEFAULT_MATRIX,
     maxDecisions: args.max,
+    caps: capsForDecisions(args.max, DEFAULT_MATRIX.caps),
     entries: args.seeds.map((seed) => ({
       model: args.agent === "scripted" ? "scripted" : args.model,
       provider: args.agent === "scripted" ? undefined : args.provider,

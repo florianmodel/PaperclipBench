@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { archiveDocsRoot, installedGameRevision, resolveGameIdentity, validateGameRevision } from "../src/fetch-game.js";
+import { archiveDocsRoot, hashGameContent, installedGameRevision, resolveGameIdentity, validateGameRevision } from "../src/fetch-game.js";
 
 describe("game mirror identity", () => {
   it("finds commit-named archive roots", () => {
@@ -25,5 +25,15 @@ describe("game mirror identity", () => {
     for (const file of ["index.html", "index2.html", "main.js", "globals.js", "projects.js", "combat.js"])
       writeFileSync(path.join(dir, file), file);
     expect(resolveGameIdentity(dir, "abc")).toMatch(/^sha256:/);
+  });
+  it("rejects a pinned install whose files were edited", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "paperclip-pinned-"));
+    for (const file of ["index.html", "index2.html", "main.js", "globals.js", "projects.js", "combat.js"])
+      writeFileSync(path.join(dir, file), file);
+    writeFileSync(path.join(dir, "REVISION"), "abc\n");
+    const sha = hashGameContent(dir);
+    expect(resolveGameIdentity(dir, "abc", sha)).toBe("abc");
+    writeFileSync(path.join(dir, "main.js"), "tampered");
+    expect(() => resolveGameIdentity(dir, "abc", sha)).toThrow(/modified/);
   });
 });

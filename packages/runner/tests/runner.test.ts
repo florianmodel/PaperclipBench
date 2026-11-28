@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DEFAULT_MATRIX } from "@pb/env";
 import { snapFixture } from "../../env/tests/snapfixture.js";
-import { runEntry } from "../src/runner.js";
+import { runEntry, runIdConfig, TEMPERATURE, MAX_TOKENS } from "../src/runner.js";
 import { computeRunId } from "../src/runid.js";
 
 const mocks = vi.hoisted(() => ({
@@ -86,15 +86,48 @@ describe("runner model-time and recovery contracts", () => {
     expect(f.events.indexOf("resume")).toBeGreaterThan(f.events.indexOf("pause"));
   });
 
-  it("resumes and does not execute an action after hitting the call cap", async () => {
+  it("uses the reply of the last allowed call and completes cleanly", async () => {
     const f = fakeEnv();
     mocks.create.mockResolvedValue(f.e);
     const capped = { ...cfg, caps: { ...cfg.caps, maxLlmCalls: 1 } };
     const result = await runEntry(entry, capped, mkdtempSync(path.join(tmpdir(), "paperclip-runner-")), { agent: "llm", apiKey: "test" });
+    expect(result.status).toBe("completed_max");
+    expect(mocks.complete).toHaveBeenCalledTimes(1);
+    expect(f.e.execute).toHaveBeenCalledTimes(1);
+    expect(mocks.complete.mock.calls[0]![0]).toMatchObject({ temperature: TEMPERATURE, maxTokens: MAX_TOKENS });
+  });
+
+  it("checks the cap before calling: no call and no action once exhausted", async () => {
+    const f = fakeEnv();
+    mocks.create.mockResolvedValue(f.e);
+    const capped = { ...cfg, maxDecisions: 2, caps: { ...cfg.caps, maxLlmCalls: 1 } };
+    const result = await runEntry(entry, capped, mkdtempSync(path.join(tmpdir(), "paperclip-runner-")), { agent: "llm", apiKey: "test" });
     expect(result.status).toBe("budget_exhausted");
     expect(mocks.complete).toHaveBeenCalledTimes(1);
-    expect(f.e.execute).not.toHaveBeenCalled();
-    expect(f.e.resume).toHaveBeenCalledTimes(1);
+    expect(f.e.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("default caps leave room for repairs so a clean run ends completed_max", async () => {
+    const f = fakeEnv();
+    mocks.create.mockResolvedValue(f.e);
+    mocks.complete
+      .mockResolvedValueOnce({ content: "garbage", usage: { prompt_tokens: 1, completion_tokens: 1 } })
+      .mockResolvedValueOnce({ content: "garbage", usage: { prompt_tokens: 1, completion_tokens: 1 } })
+      .mockResolvedValue({ content: '{"type":"noop"}', usage: { prompt_tokens: 1, completion_tokens: 1 } });
+    const two = { ...cfg, maxDecisions: 2 };
+    const result = await runEntry(entry, two, mkdtempSync(path.join(tmpdir(), "paperclip-runner-")), { agent: "llm", apiKey: "test" });
+    expect(result.status).toBe("completed_max");
+    expect(mocks.complete).toHaveBeenCalledTimes(4);
+    expect(f.e.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("feeds the last action result into the next observation", async () => {
+    const f = fakeEnv();
+    f.e.execute.mockResolvedValueOnce({ ok: false, reason: "not_enabled", detail: "x" } as never);
+    mocks.create.mockResolvedValue(f.e);
+    await runEntry(entry, { ...cfg, maxDecisions: 2 }, mkdtempSync(path.join(tmpdir(), "paperclip-runner-")), { agent: "llm", apiKey: "test" });
+    const msgs = mocks.complete.mock.calls[1]![0].messages;
+    expect(JSON.stringify(msgs)).toContain("not_enabled");
   });
 
   it("preserves a crashed summary and refuses to spend again under its identity", async () => {
@@ -111,10 +144,7 @@ describe("runner model-time and recovery contracts", () => {
   it("writes condition provenance to summaries", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "paperclip-runner-"));
     await runEntry(entry, cfg, root, { agent: "llm", apiKey: "test" });
-    const runId = computeRunId(entry, cfg.configVersion, "2", {
-      maxDecisions: cfg.maxDecisions, env: cfg.env, caps: cfg.caps,
-      gameRevision: "test-revision", modelTimePolicy: "pause-during-model-calls-v1", agent: "llm",
-    });
+    const runId = computeRunId(entry, cfg.configVersion, "2", runIdConfig(entry, cfg, "test-revision", "llm"));
     const summary = JSON.parse(await readFile(path.join(root, "runs", runId, "summary.json"), "utf8"));
     expect(summary.condition).toMatchObject({
       configVersion: cfg.configVersion,
@@ -123,15 +153,16 @@ describe("runner model-time and recovery contracts", () => {
       timingPolicy: "pause-during-model-calls-v1",
       agent: "llm",
       harness: "json",
+      temperature: TEMPERATURE,
+      maxTokens: MAX_TOKENS,
+      repairLimit: 2,
     });
+    expect(typeof summary.condition.promptHash).toBe("string");
   });
 
   it("uses a cached terminal summary without creating an environment", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "paperclip-runner-"));
-    const runId = computeRunId(entry, cfg.configVersion, "2", {
-      maxDecisions: cfg.maxDecisions, env: cfg.env, caps: cfg.caps,
-      gameRevision: "test-revision", modelTimePolicy: "pause-during-model-calls-v1", agent: "llm",
-    });
+    const runId = computeRunId(entry, cfg.configVersion, "2", runIdConfig(entry, cfg, "test-revision", "llm"));
     const dir = path.join(root, "runs", runId);
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, "summary.json"), JSON.stringify({
@@ -147,6 +178,10 @@ describe("runner model-time and recovery contracts", () => {
         timingPolicy: "pause-during-model-calls-v1",
         agent: "llm",
         harness: "json",
+        temperature: TEMPERATURE,
+        maxTokens: MAX_TOKENS,
+        repairLimit: 2,
+        promptHash: runIdConfig(entry, cfg, "x", "llm").sampling.promptHash,
       },
     }));
     const result = await runEntry(entry, cfg, root, { agent: "llm", apiKey: "test" });
@@ -157,10 +192,7 @@ describe("runner model-time and recovery contracts", () => {
 
   it("fails closed for an interrupted run without calling the provider", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "paperclip-runner-"));
-    const runId = computeRunId(entry, cfg.configVersion, "2", {
-      maxDecisions: cfg.maxDecisions, env: cfg.env, caps: cfg.caps,
-      gameRevision: "test-revision", modelTimePolicy: "pause-during-model-calls-v1", agent: "llm",
-    });
+    const runId = computeRunId(entry, cfg.configVersion, "2", runIdConfig(entry, cfg, "test-revision", "llm"));
     const dir = path.join(root, "runs", runId);
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, `${runId}.jsonl`), JSON.stringify({ t: "run_start" }) + "\n");

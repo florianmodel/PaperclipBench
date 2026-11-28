@@ -1,13 +1,13 @@
 import { ActionSchema, stageOf, type Snapshot } from "@pb/env";
 import { compactSnapshot } from "./shared.js";
-import type { Harness, ParseResult } from "./types.js";
+import type { Harness, LastAction, ParseResult } from "./types.js";
 
 export class JsonHarness implements Harness {
   id = "json" as const;
   systemPrompt(): string {
     return `You control an AI maximizing paperclip production (Universal Paperclips). You receive a JSON observation. Respond with EXACTLY one JSON object describing one action, chosen from "actions[].id" (use {"type": "<id>", ...params}); params: make_clips takes n:int; buy_project takes id:string; raise_probe_stat/lower_probe_stat take stat in speed|nav|rep|haz|fac|harv|wire|combat; raise_price/lower_price take optional n:int clicks; pick_strat takes strat:int 0..9 when offered. No prose.`;
   }
-  render(s: Snapshot): string {
+  render(s: Snapshot, last?: LastAction | null): string {
     const obs: Record<string, unknown> = {
       tick: s.ticks,
       stage: stageOf(s),
@@ -43,6 +43,7 @@ export class JsonHarness implements Harness {
           : []),
       ],
     };
+    if (last) obs.lastAction = { action: last.action, result: last.result, ...(last.detail ? { detail: last.detail } : {}) };
     if (stageOf(s) >= 2) obs.matter = s.matter;
     if (stageOf(s) >= 3) {
       obs.probes = s.probes;

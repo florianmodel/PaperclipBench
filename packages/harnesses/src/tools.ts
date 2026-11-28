@@ -1,6 +1,6 @@
-import { ActionSchema, PROBE_STATS, type Snapshot } from "@pb/env";
-import { fmt } from "./shared.js";
-import type { Harness, ParseResult } from "./types.js";
+import { ActionSchema, PROBE_STATS, stageOf, type Snapshot } from "@pb/env";
+import { compactSnapshot, fmt, lastActionText } from "./shared.js";
+import type { Harness, LastAction, ParseResult } from "./types.js";
 
 function fnSpec(name: string, description: string, parameters: Record<string, unknown>) {
   return { type: "function", function: { name, description, parameters } };
@@ -11,8 +11,29 @@ export class ToolsHarness implements Harness {
   systemPrompt(): string {
     return `You maximize paperclip production in Universal Paperclips by calling exactly one action tool per turn. Prefer affordable projects; keep wire stocked; expand aggressively once probes unlock.`;
   }
-  render(s: Snapshot): string {
-    return `tick=${fmt(s.ticks)} totalClips=${fmt(s.totalClips)} unsold=${fmt(s.unsoldClips)} funds=${fmt(s.funds)} wire=${fmt(s.wire)} ops=${fmt(s.ops)} trust=${fmt(s.trust)}`;
+  render(s: Snapshot, last?: LastAction | null): string {
+    const stage = stageOf(s);
+    const lines: string[] = [];
+    lines.push(`Stage ${stage} | game-tick ${fmt(s.ticks)}`);
+    lines.push(
+      `Paperclips: ${fmt(s.totalClips)} total, ${fmt(s.unsoldClips)} unsold | Funds $${fmt(s.funds)} | Price $${s.margin.toFixed(2)} | Wire ${fmt(s.wire)} @ $${s.wireCost.toFixed(2)}`,
+    );
+    let opsLine =
+      `Ops ${fmt(s.ops)} | Proc ${fmt(s.processors)} | Mem ${fmt(s.memory)} | Creativity ${fmt(s.creativity)}` +
+      ` | Trust ${fmt(s.trust)}/${fmt(s.nextTrust)}`;
+    if (s.yomi) opsLine += ` | Yomi ${fmt(s.yomi)}`;
+    if (s.honor) opsLine += ` | Honor ${fmt(s.honor)}`;
+    lines.push(opsLine);
+    if (stage >= 2) lines.push(`Matter: ${fmt(s.matter.available)} available, ${fmt(s.matter.acquired)} acquired`);
+    if (stage >= 3)
+      lines.push(`Probes: ${fmt(s.probes.count)} alive | Universe explored ${s.exploredPct.toFixed(6)}%`);
+    lines.push(`Visible projects:`);
+    for (const p of compactSnapshot(s)) {
+      lines.push(`  - [${p.id}] "${p.title}" ${p.tag} ${p.affordable ? "AFFORDABLE" : "not affordable yet"}`);
+    }
+    if (last) lines.push(lastActionText(last));
+    lines.push(`Call exactly one action tool.`);
+    return lines.join("\n");
   }
   tools(s: Snapshot): unknown[] {
     const specs: unknown[] = [];

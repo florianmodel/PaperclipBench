@@ -60,6 +60,19 @@ describe("narrated harness parse", () => {
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.action).toEqual({ type: "noop" });
   });
+  it("does not act on negated or ambiguous prose", () => {
+    expect(h.parse("I will not noop here").ok).toBe(false);
+    expect(h.parse("don't noop").ok).toBe(false);
+    expect(h.parse("either noop or lower_price").ok).toBe(false);
+  });
+  it("labels unaffordable projects as not affordable yet", () => {
+    const line = h.render(snap).split("\n").find((l) => l.includes("projectButton1"));
+    expect(line).toContain("not affordable yet");
+    expect(line).not.toContain("done");
+  });
+  it("includes the last action result", () => {
+    expect(h.render(snap, { action: { type: "noop" }, result: "not_enabled" })).toContain("-> not_enabled");
+  });
   it("rejects garbage without any action token", () => {
     const r = h.parse("hello world");
     expect(r.ok).toBe(false);

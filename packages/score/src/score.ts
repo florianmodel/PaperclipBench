@@ -34,6 +34,14 @@ export interface RunCondition {
   /** Keep scripted and LLM harnesses in separate benchmark cohorts. */
   agent: string;
   harness: string;
+  /** Sampling temperature sent on every LLM request. */
+  temperature: number;
+  /** max_tokens sent on every LLM request. */
+  maxTokens: number;
+  /** Invalid-reply retries allowed per decision. */
+  repairLimit: number;
+  /** Hash of the harness system prompt/template text. */
+  promptHash: string;
 }
 
 export interface RunSummary extends RunSummaryInput {

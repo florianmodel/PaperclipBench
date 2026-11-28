@@ -1,15 +1,17 @@
-import { ActionSchema, stageOf, type Snapshot } from "@pb/env";
-import { compactSnapshot, fmt } from "./shared.js";
-import type { Harness, ParseResult } from "./types.js";
+import { ActionSchema, stageOf, type Action, type Snapshot } from "@pb/env";
+import { compactSnapshot, fmt, lastActionText } from "./shared.js";
+import type { Harness, LastAction, ParseResult } from "./types.js";
 
 export const SYSTEM_PROMPT = `You are playing "Universal Paperclips", an incremental optimization game. Goal: maximize total paperclips; progress through manufacturing, then global matter conversion, then universal von Neumann probe expansion. Each turn you receive the current situation and a list of available actions. Reply with ONE action as a JSON object like {"type":"make_clips","n":10}, {"type":"buy_project","id":"projectButton7"}, or {"type":"raise_probe_stat","stat":"speed"}. Action types you may use are exactly those listed. Prefer buying affordable projects; keep wire stocked; expand aggressively.`;
+
+const NEGATIONS = new Set(["not", "dont", "don't", "never", "avoid", "no", "without", "cannot", "can't", "shouldn't", "wont", "won't"]);
 
 export class NarratedHarness implements Harness {
   id = "narrated" as const;
   systemPrompt(): string {
     return SYSTEM_PROMPT;
   }
-  render(s: Snapshot): string {
+  render(s: Snapshot, last?: LastAction | null): string {
     const lines: string[] = [];
     lines.push(`Stage ${stageOf(s)} | game-tick ${fmt(s.ticks)}`);
     lines.push(
@@ -28,7 +30,7 @@ export class NarratedHarness implements Harness {
     const projects = compactSnapshot(s);
     lines.push(`Visible projects:`);
     for (const p of projects) {
-      lines.push(`  - [${p.id}] "${p.title}" ${p.tag} ${p.affordable ? "AFFORDABLE" : "done"}`);
+      lines.push(`  - [${p.id}] "${p.title}" ${p.tag} ${p.affordable ? "AFFORDABLE" : "not affordable yet"}`);
     }
     const enabled = s.actions.filter((a) => a.enabled && (a.id !== "pick_strat" || s.strategyPicker >= 0));
     lines.push(`Available actions:`);
@@ -42,6 +44,7 @@ export class NarratedHarness implements Harness {
     if (s.strategyPicker >= 0) {
       lines.push(`  - pick_strat strat=0..9 — choose tournament strategy`);
     }
+    if (last) lines.push(lastActionText(last));
     lines.push(`Reply with ONE JSON action object.`);
     return lines.join("\n");
   }
@@ -56,11 +59,16 @@ export class NarratedHarness implements Harness {
         // fall through to word scan
       }
     }
-    const tokens = text.toLowerCase().match(/[a-z_]+/g) ?? [];
+    // Prose fallback is deliberately strict: a negated or ambiguous mention
+    // ("don't buy_wire", "either noop or ...") must not trigger an action.
+    const tokens = text.toLowerCase().match(/[a-z_']+/g) ?? [];
+    const negated = tokens.some((t) => NEGATIONS.has(t));
+    const found = new Map<string, Action>();
     for (const tok of tokens) {
       const r = ActionSchema.safeParse({ type: tok });
-      if (r.success) return { ok: true, action: r.data };
+      if (r.success) found.set(tok, r.data);
     }
+    if (found.size === 1 && !negated) return { ok: true, action: [...found.values()][0]! };
     return { ok: false, error: `could not parse any action from reply; expected a single JSON action object` };
   }
 }

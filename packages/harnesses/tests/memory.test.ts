@@ -35,4 +35,15 @@ describe("ConversationBuffer", () => {
     expect(msgs.some((m) => m.content.startsWith("Progress digest:"))).toBe(false);
     expect(msgs).toHaveLength(4);
   });
+
+  it("replays tool calls as assistant tool_calls plus a tool result", () => {
+    const buf = new ConversationBuffer("sys");
+    buf.push("u0", "", { id: "call_1", name: "make_clips", args: '{"n":1}' });
+    buf.recordResult("not_enabled");
+    const msgs = buf.compose("obs");
+    const a = msgs.find((m) => m.role === "assistant")!;
+    expect(a.content.length).toBeGreaterThan(0);
+    expect(a.tool_calls).toHaveLength(1);
+    expect(msgs.find((m) => m.role === "tool")).toMatchObject({ tool_call_id: "call_1", content: "not_enabled" });
+  });
 });

@@ -9,8 +9,9 @@ import {
   type MatrixConfig,
   type Snapshot,
 } from "@pb/env";
+import { DEFAULT_REPAIR_LIMIT } from "@pb/env";
 import { GAME_REVISION, MODEL_TIME_POLICY } from "@pb/env";
-import { ConversationBuffer, getHarness, type Harness, type ParseResult } from "@pb/harnesses";
+import { ConversationBuffer, getHarness, promptFingerprint, type Harness, type LastAction, type ParseResult } from "@pb/harnesses";
 import {
   CapsAccountant,
   OpenRouterClient,
@@ -51,7 +52,46 @@ interface AccountingTotals {
   usdEstimate: number;
 }
 
-const REPAIR_LIMIT = 2;
+const REPAIR_LIMIT = DEFAULT_REPAIR_LIMIT;
+// Sampling parameters are passed explicitly on every request and recorded in
+// the run condition, so a provider/default change cannot silently mix cohorts.
+export const TEMPERATURE = 0.2;
+export const MAX_TOKENS = 4096;
+
+// Game-tick polling while waiting for the next decision. Kept short so the
+// decision interval is not overshot by host-dependent wall time.
+const POLL_MS = 20;
+// Stuck detection used to be 30 polls at 200ms (~6s wall time).
+const STUCK_WINDOW_MS = 6000;
+
+// "May I make another call?" - asked BEFORE each request so the reply to a
+// call that was allowed is always used. Independent of CapsAccountant.exceeded()
+// semantics.
+function mayCall(caps: CapsAccountant): boolean {
+  const { used, limits } = caps;
+  return (
+    used.calls < limits.maxLlmCalls &&
+    used.promptTokens + used.completionTokens < limits.maxTotalTokens &&
+    used.usdEstimate < limits.maxUsdEstimate
+  );
+}
+
+export function runIdConfig(entry: Entry, cfg: MatrixConfig, gameRevision: string, agent: string) {
+  return {
+    maxDecisions: cfg.maxDecisions,
+    env: cfg.env,
+    caps: cfg.caps,
+    gameRevision,
+    modelTimePolicy: MODEL_TIME_POLICY,
+    agent,
+    sampling: {
+      temperature: TEMPERATURE,
+      maxTokens: MAX_TOKENS,
+      repairLimit: REPAIR_LIMIT,
+      promptHash: promptFingerprint(getHarness(entry.harness)),
+    },
+  };
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -139,14 +179,7 @@ export async function runEntry(
 ): Promise<RunResult> {
   const gameDir = path.resolve(import.meta.dirname, "../../env/game");
   const gameRevision = resolveGameIdentity(gameDir, GAME_REVISION);
-  const runId = computeRunId(entry, cfg.configVersion, "2", {
-    maxDecisions: cfg.maxDecisions,
-    env: cfg.env,
-    caps: cfg.caps,
-    gameRevision,
-    modelTimePolicy: MODEL_TIME_POLICY,
-    agent: opts.agent,
-  });
+  const runId = computeRunId(entry, cfg.configVersion, "2", runIdConfig(entry, cfg, gameRevision, opts.agent));
   const runDir = path.join(resultsRoot, "runs", runId);
 
   const condition: RunCondition = {
@@ -158,6 +191,10 @@ export async function runEntry(
     timingPolicy: MODEL_TIME_POLICY,
     agent: opts.agent,
     harness: entry.harness,
+    temperature: TEMPERATURE,
+    maxTokens: MAX_TOKENS,
+    repairLimit: REPAIR_LIMIT,
+    promptHash: promptFingerprint(getHarness(entry.harness)),
   };
   // Claim the identity before any side effects. A second process or a killed
   // run cannot silently restart, reset budgets, or mix logs with a fresh game.
@@ -231,7 +268,7 @@ export async function runEntry(
       };
     }
     const buffer = new ConversationBuffer(harness.systemPrompt());
-    const stuck = new StuckDetector(30);
+    const stuck = new StuckDetector(Math.ceil(STUCK_WINDOW_MS / POLL_MS));
     let prevSnap: Snapshot | null = null;
     let seq = carried.decisions;
     let endReason: EndReason | null = null;
@@ -239,6 +276,7 @@ export async function runEntry(
     let lastStage = -1;
     const milestonesSeen = new Set<string>();
     let modelClockPaused = false;
+    let lastAction: LastAction | null = null;
 
     try {
       while (!endReason && seq < cfg.maxDecisions) {
@@ -268,7 +306,7 @@ export async function runEntry(
           const wakeups = prevSnap ? firedWakeups(prevSnap, snap, cfg.env.wakeupTriggers) : [];
           const dueToTicks = snap.ticks - lastActTicks >= cfg.env.cadenceTicks;
           if (!first && !dueToTicks && wakeups.length === 0) {
-            log.append({ t: "obs", seq, ticks: snap.ticks, trigger: "wait" });
+            // No per-poll log line: at fast polling it would flood the log.
             if (stuck.push(snapshotStateKey(snap))) {
               endReason = "stuck";
               log.append({ t: "stuck", ticks: snap.ticks });
@@ -277,7 +315,7 @@ export async function runEntry(
             await log.flush();
             await env.resume();
             modelClockPaused = false;
-            if (!endReason) await sleep(200);
+            if (!endReason) await sleep(POLL_MS);
             continue;
           }
           if (wakeups.length > 0) trigger = "wakeup";
@@ -285,7 +323,7 @@ export async function runEntry(
 
         // Keep the current observed state for terminal/error accounting.
         prevSnap = snap;
-        if (llm && caps.exceeded()) {
+        if (llm && !mayCall(caps)) {
           endReason = "budget_exhausted";
           log.append({
             t: "budget_exhausted",
@@ -302,12 +340,15 @@ export async function runEntry(
 
         let action: Action;
         let reply = "";
+        let chosenTool: { id: string; name: string; args: string } | undefined;
+        let validReply = true;
         if (!llm) {
           action = scriptedDecision(snap);
         } else {
-          const obs = harness.render(snap);
+          const obs = harness.render(snap, lastAction);
           let parseError: string | null = null;
           action = { type: "noop" };
+          validReply = false;
           for (let attempt = 0; attempt <= REPAIR_LIMIT; attempt++) {
             const messages: ChatMessage[] = parseError
               ? [
@@ -318,6 +359,11 @@ export async function runEntry(
                   },
                 ]
               : buffer.compose(obs);
+            if (!mayCall(caps)) {
+              endReason = "budget_exhausted";
+              log.append({ t: "budget_exhausted", usage: { ...caps.used } });
+              break;
+            }
             log.append({ t: "llm_req", seq, model: entry.model });
             // Make the in-flight request durable before handing control to
             // the provider. Recovery can then charge an interrupted call.
@@ -326,6 +372,8 @@ export async function runEntry(
               model: llm.model.slug,
               messages,
               tools: harness.tools?.(snap),
+              temperature: TEMPERATURE,
+              maxTokens: MAX_TOKENS,
             });
             log.append({ t: "llm_resp", seq, usage: res.usage });
             caps.recordUsage(llm.model, res.usage.prompt_tokens, res.usage.completion_tokens);
@@ -342,10 +390,6 @@ export async function runEntry(
             // Persist response and cumulative spending before parsing or
             // executing the action, both of which may throw.
             await log.flush();
-            if (caps.exceeded()) {
-              endReason = "budget_exhausted";
-              break;
-            }
             const parsed =
               harness.id === "tools"
                 ? parseToolEnvelope(harness, res)
@@ -353,6 +397,11 @@ export async function runEntry(
             if (parsed.ok) {
               action = parsed.action;
               reply = res.content;
+              validReply = true;
+              if (harness.id === "tools" && res.toolCalls?.[0]) {
+                const tc = res.toolCalls[0];
+                chosenTool = { id: `call_${seq}`, name: tc.name, args: tc.args || "{}" };
+              }
               break;
             }
             parseError = parsed.error;
@@ -362,7 +411,7 @@ export async function runEntry(
             modelClockPaused = false;
             break;
           }
-          buffer.push(obs, reply);
+          buffer.push(obs, reply, chosenTool);
         }
 
         if (endReason) {
@@ -381,6 +430,20 @@ export async function runEntry(
           detail: ex.detail,
           action,
         });
+
+        {
+          const result = ex.ok ? "ok" : ex.reason;
+          lastAction = {
+            action,
+            result,
+            ...(llm && !validReply
+              ? { detail: "no valid action in reply; noop executed" }
+              : ex.detail
+                ? { detail: ex.detail }
+                : {}),
+          };
+          if (llm) buffer.recordResult(`${result}${ex.detail && ex.detail !== result ? `: ${ex.detail}` : ""}`);
+        }
 
         const afterSnap = await env.snapshot();
         for (const id of detectMilestones(snap, afterSnap)) {

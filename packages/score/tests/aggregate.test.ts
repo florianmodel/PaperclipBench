@@ -30,6 +30,10 @@ function fakeSummary(runId: string, primaryScore: number): RunSummary {
       timingPolicy: "frozen-during-model-calls-v1",
       agent: "test-agent",
       harness: "json",
+      temperature: 0.2,
+      maxTokens: 4096,
+      repairLimit: 2,
+      promptHash: "abc123",
     },
   };
 }
@@ -74,7 +78,17 @@ describe("mergeResults", () => {
     expect(Number.isNaN(Date.parse(parsed.generatedAt))).toBe(false);
     expect(parsed.runs.map((r) => r.runId)).toEqual(["run-high", "run-low"]);
     expect(parsed.runs.map((r) => r.primaryScore)).toEqual([300, 100]);
-    expect(parsed.excluded).toEqual({ legacy: 0, invalid: 1, mismatched: 0 });
+    expect(parsed.excluded).toEqual({ legacy: 0, invalid: 1, mismatched: 0, crashed: 0 });
+  });
+
+  it("counts crashed runs as excluded instead of ranking them", async () => {
+    const root = await makeTempRoot();
+    const runsDir = path.join(root, "runs");
+    await seedRun(runsDir, "ok", fakeSummary("ok", 100));
+    await seedRun(runsDir, "boom", { ...fakeSummary("boom", 0), status: "crashed" });
+    const parsed = JSON.parse(await readFile(await mergeResults(root), "utf8")) as ResultsFile;
+    expect(parsed.runs.map((r) => r.runId)).toEqual(["ok"]);
+    expect(parsed.excluded.crashed).toBe(1);
   });
 
   it("defaults configVersion to v1 and creates runs dir if missing", async () => {
@@ -83,7 +97,7 @@ describe("mergeResults", () => {
     const parsed = JSON.parse(await readFile(dest, "utf8")) as ResultsFile;
     expect(parsed.configVersion).toBe("v1");
     expect(parsed.runs).toEqual([]);
-    expect(parsed.excluded).toEqual({ legacy: 0, invalid: 0, mismatched: 0 });
+    expect(parsed.excluded).toEqual({ legacy: 0, invalid: 0, mismatched: 0, crashed: 0 });
   });
 
   it("rejects mixed condition cohorts unless explicitly selected", async () => {
@@ -119,6 +133,21 @@ describe("mergeResults", () => {
     const dest = await mergeResults(root);
     const parsed = JSON.parse(await readFile(dest, "utf8")) as ResultsFile;
     expect(parsed.runs).toEqual([]);
-    expect(parsed.excluded).toEqual({ legacy: 0, invalid: 1, mismatched: 0 });
+    expect(parsed.excluded).toEqual({ legacy: 0, invalid: 1, mismatched: 0, crashed: 0 });
+  });
+});
+
+describe("computeConditionId sampling provenance", () => {
+  it("includes new fields and treats pre-provenance conditions as invalid without throwing", async () => {
+    const { computeConditionId } = await import("../src/aggregate.js");
+    const cond = fakeSummary("a", 1).condition!;
+    const id = computeConditionId(cond);
+    expect(id).toBeTruthy();
+    expect(computeConditionId({ ...cond, temperature: 0.7 })).not.toBe(id);
+    expect(computeConditionId({ ...cond, promptHash: "other" })).not.toBe(id);
+    expect(computeConditionId({ ...cond, maxTokens: 1 })).not.toBe(id);
+    expect(computeConditionId({ ...cond, repairLimit: 0 })).not.toBe(id);
+    const { temperature: _t, maxTokens: _m, repairLimit: _r, promptHash: _p, ...legacy } = cond;
+    expect(computeConditionId(legacy as never)).toBeUndefined();
   });
 });

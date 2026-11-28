@@ -5,6 +5,17 @@ import { snapFixture } from "./fixture.js";
 const h = new ToolsHarness();
 const snap = snapFixture();
 
+describe("tools harness render()", () => {
+  it("matches the richer observation content", () => {
+    const out = h.render(snap, { action: { type: "noop" }, result: "dom_miss" });
+    expect(out).toContain("Wire 990 @ $20.00");
+    expect(out).toContain("Price $0.25");
+    expect(out).toContain("Stage 1");
+    expect(out).toContain("Improved AutoClippers");
+    expect(out).toContain("-> dom_miss");
+  });
+});
+
 describe("tools harness tools()", () => {
   it("exposes more than three tool specs with function names", () => {
     const tools = h.tools(snap);

@@ -15,7 +15,7 @@ export interface ResultsFile {
   configVersion: string;
   conditionId?: string;
   runs: RunSummary[];
-  excluded: { legacy: number; invalid: number; mismatched: number };
+  excluded: { legacy: number; invalid: number; mismatched: number; crashed: number };
 }
 
 function stable(value: unknown): string {
@@ -45,6 +45,10 @@ function isRunCondition(value: unknown): value is RunCondition {
     typeof c.timingPolicy === "string" && c.timingPolicy.length > 0 &&
     typeof c.agent === "string" && c.agent.length > 0 &&
     typeof c.harness === "string" && c.harness.length > 0 &&
+    typeof c.temperature === "number" && Number.isFinite(c.temperature) && c.temperature >= 0 &&
+    typeof c.maxTokens === "number" && Number.isInteger(c.maxTokens) && c.maxTokens > 0 &&
+    typeof c.repairLimit === "number" && Number.isInteger(c.repairLimit) && c.repairLimit >= 0 &&
+    typeof c.promptHash === "string" && c.promptHash.length > 0 &&
     isEnvConfig(c.env) && isCapsConfig(c.caps);
 }
 
@@ -83,6 +87,7 @@ export async function mergeResults(resultsRoot: string, selector: AggregateSelec
   let legacy = 0;
   let invalid = 0;
   let mismatched = 0;
+  let crashed = 0;
   for (const id of ids) {
     try {
       const raw = await readFile(path.join(runsDir, id, "summary.json"), "utf8");
@@ -106,6 +111,8 @@ export async function mergeResults(resultsRoot: string, selector: AggregateSelec
         if (!id) { invalid++; continue; }
         if (requested.conditionId && id !== requested.conditionId) { mismatched++; continue; }
         if (requested.configVersion && summary.condition.configVersion !== requested.configVersion) { mismatched++; continue; }
+        // Infrastructure failures are not model results: count, don't rank.
+        if (summary.status === "crashed") { crashed++; continue; }
         runs.push(summary);
       }
       else invalid++;
@@ -133,7 +140,7 @@ export async function mergeResults(resultsRoot: string, selector: AggregateSelec
     configVersion: first?.condition?.configVersion ?? requested.configVersion ?? "v1",
     ...(first && { conditionId: conditionId(first) }),
     runs,
-    excluded: { legacy, invalid, mismatched },
+    excluded: { legacy, invalid, mismatched, crashed },
   };
   const dest = path.join(resultsRoot, "results.json");
   await writeFile(dest, JSON.stringify(out, null, 2));

@@ -2,7 +2,7 @@ import { mkdirSync, existsSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { archiveDocsRoot } from "../src/fetch-game.js";
+import { archiveDocsRoot, GAME_CONTENT_SHA256, hashGameContent } from "../src/fetch-game.js";
 
 const ENV_DIR = path.resolve(import.meta.dirname, "..");
 const DEST = path.join(ENV_DIR, "game");
@@ -20,6 +20,10 @@ const docs = archiveDocsRoot(TMP, revision);
 const required = ["index.html", "index2.html", "main.js", "globals.js", "projects.js", "combat.js"];
 for (const f of required) {
   if (!existsSync(path.join(docs, f))) throw new Error(`mirror missing ${f}`);
+}
+const contentSha = hashGameContent(docs);
+if (contentSha !== GAME_CONTENT_SHA256) {
+  throw new Error(`mirror content sha256 ${contentSha} does not match pinned ${GAME_CONTENT_SHA256}`);
 }
 const STAGE = path.join(TMP, "stage");
 mkdirSync(STAGE);
