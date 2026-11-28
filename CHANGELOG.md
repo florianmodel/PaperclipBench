@@ -2,7 +2,7 @@
 
 ## v0.1.0 — first public release
 
-PaperclipBench measures how far LLM agents get in Universal Paperclips under fixed, recorded conditions: a pinned copy of the game, tick-accelerated play, one shared action vocabulary, and per-run caps on decisions, calls, tokens and spend.
+PaperclipBench measures how far LLM agents get in Universal Paperclips under fixed, recorded conditions: a pinned copy of the game on a deterministic clock, one shared action vocabulary, and per-run budgets for decisions, game time, calls, tokens and spend.
 
 ### What's included
 
