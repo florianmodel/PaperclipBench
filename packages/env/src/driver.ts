@@ -2,7 +2,7 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { startStaticServer, type StartedServer } from "./server.js";
-import { buildTickPatch } from "./patch.js";
+import { buildVirtualClockPatch, MS_PER_TICK } from "./patch.js";
 import { extractSnapshot } from "./extractor.js";
 import { executeAction, type ExecResult } from "./actions.js";
 import { freshReset, dumpSave, restoreSave, type SaveDump } from "./lifecycle.js";
@@ -44,10 +44,10 @@ export class PaperclipEnv {
       if (cfg.seed !== undefined) {
         await context.addInitScript({ content: buildSeededRandomPatch(cfg.seed) });
       }
-      // __name shim MUST come before the tick patch: it protects tsx-transpiled
+      // __name shim MUST come before the clock patch: it protects tsx-transpiled
       // evaluate callbacks; verified necessary under tsx, harmless elsewhere.
       await context.addInitScript(NAME_SHIM_INIT);
-      await context.addInitScript(buildTickPatch(cfg.tickFactor));
+      await context.addInitScript(buildVirtualClockPatch());
       const page = await context.newPage();
       await page.goto(site.url, { waitUntil: "load" });
       return new PaperclipEnv(browser, context, page, site, cfg);
@@ -67,15 +67,23 @@ export class PaperclipEnv {
     return extractSnapshot(this.page);
   }
 
-  async pause(): Promise<void> {
-    await this.page.evaluate(() => {
-      (window as unknown as { __pbPauseTimers: () => void }).__pbPauseTimers();
-    });
+  /**
+   * Advance simulated time by exactly `ticks` game ticks. Game time only moves
+   * here, so model latency and host speed never affect the simulation.
+   */
+  async advanceTicks(ticks: number): Promise<void> {
+    if (!Number.isInteger(ticks) || ticks < 0) throw new RangeError(`invalid ticks: ${ticks}`);
+    if (ticks === 0) return;
+    await this.page.evaluate((ms) => {
+      (window as unknown as { __pbAdvance: (ms: number) => number }).__pbAdvance(ms);
+    }, ticks * MS_PER_TICK);
   }
 
-  async resume(): Promise<void> {
-    await this.page.evaluate(() => {
-      (window as unknown as { __pbResumeTimers: () => void }).__pbResumeTimers();
+  /** Virtual milliseconds since the current page load, and timer errors so far. */
+  async clock(): Promise<{ nowMs: number; timerErrors: number }> {
+    return this.page.evaluate(() => {
+      const w = window as unknown as { __pbNow: () => number; __pbTimerErrors: () => number };
+      return { nowMs: w.__pbNow(), timerErrors: w.__pbTimerErrors() };
     });
   }
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 
 export const PROBE_STATS = ["speed", "nav", "rep", "haz", "fac", "harv", "wire", "combat"] as const;
@@ -94,4 +95,12 @@ export function stageOf(s: Snapshot): 1 | 2 | 3 {
   if (s.flags.spaceFlag === 1) return 3;
   if (s.flags.humanFlag === 0) return 2;
   return 1;
+}
+
+/**
+ * Canonical fingerprint of a snapshot (sha256 hex of its JSON). Logged at
+ * every decision so a replay can prove it reached the identical game state.
+ */
+export function hashSnapshot(s: Snapshot): string {
+  return createHash("sha256").update(JSON.stringify(s)).digest("hex");
 }

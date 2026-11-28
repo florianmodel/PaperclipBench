@@ -1,97 +1,101 @@
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { buildTickPatch } from "../src/patch.js";
+import { buildVirtualClockPatch } from "../src/patch.js";
 
-function clock(factor = 20) {
-  let time = 0;
-  let serial = 0;
-  const queue = new Map<number, { due: number; fn: () => void }>();
-  const window = {
-    setTimeout: (fn: () => void, delay = 0) => {
-      const id = ++serial;
-      queue.set(id, { fn, due: time + Math.max(4, delay) });
-      return id;
-    },
-    clearTimeout: (id: number) => { queue.delete(id); },
-    setInterval: (_fn: () => void, _delay: number): number => { throw new Error("unpatched interval"); },
-    clearInterval: (_id: number) => {},
-    __pbPauseTimers: () => {},
-    __pbResumeTimers: () => {},
-  };
-  runInNewContext(buildTickPatch(factor), { window, performance: { now: () => time } });
-  return {
-    window,
-    advance(ms: number) {
-      const end = time + ms;
-      for (;;) {
-        const next = [...queue.entries()].sort((a, b) => a[1].due - b[1].due)[0];
-        if (!next || next[1].due > end) break;
-        queue.delete(next[0]);
-        time = next[1].due;
-        next[1].fn();
-      }
-      time = end;
-    },
-  };
+type ClockWindow = {
+  setTimeout: (fn: unknown, delay?: number, ...args: unknown[]) => number;
+  setInterval: (fn: unknown, delay?: number, ...args: unknown[]) => number;
+  clearTimeout: (id: number) => void;
+  clearInterval: (id: number) => void;
+  __pbAdvance: (ms: number) => number;
+  __pbNow: () => number;
+  __pbTimerErrors: () => number;
+  log: string[];
+};
+
+function page(): ClockWindow {
+  const window = { log: [] as string[] } as unknown as ClockWindow;
+  runInNewContext(buildVirtualClockPatch(), { window });
+  return window;
 }
 
-describe("game timer acceleration and inference pause", () => {
-  it.each([1, 20, 30])("preserves calibrated interval progress at factor %i", (factor) => {
-    const c = clock(factor);
+describe("virtual clock", () => {
+  it("runs nothing until advanced, then exactly the due timers", () => {
+    const w = page();
     let ticks = 0;
-    c.window.setInterval(() => ticks++, 10);
-    c.advance(100);
-    expect(ticks).toBe(10 * factor);
-  });
-
-  it("freezes intervals and retains the remaining delay without catch-up", () => {
-    const c = clock();
-    let ticks = 0;
-    c.window.setInterval(() => ticks++, 1000);
-    c.advance(20);
-    c.window.__pbPauseTimers();
-    c.window.__pbPauseTimers();
-    c.advance(100_000);
+    w.setInterval(() => ticks++, 10);
     expect(ticks).toBe(0);
-    c.window.__pbResumeTimers();
-    c.window.__pbResumeTimers();
-    c.advance(29);
-    expect(ticks).toBe(0);
-    c.advance(1);
-    expect(ticks).toBe(1);
-    c.advance(50);
-    expect(ticks).toBe(2);
+    expect(w.__pbAdvance(95)).toBe(95);
+    expect(ticks).toBe(9);
+    w.__pbAdvance(5);
+    expect(ticks).toBe(10);
+    expect(w.__pbNow()).toBe(100);
   });
 
-  it("fires each timeout only once, including timers created while paused", () => {
-    const c = clock();
-    let events = 0;
-    c.window.setTimeout(() => events++, 10);
-    c.window.__pbPauseTimers();
-    c.window.setTimeout(() => events++, 50);
-    c.advance(1000);
-    expect(events).toBe(0);
-    c.window.__pbResumeTimers();
-    c.advance(1000);
-    expect(events).toBe(2);
+  it("fires timers in due-time order, ties first-scheduled first", () => {
+    const w = page();
+    w.setInterval(() => w.log.push("a10"), 10);
+    w.setTimeout(() => w.log.push("b10"), 10);
+    w.setTimeout(() => w.log.push("c5"), 5);
+    w.setInterval(() => w.log.push("d20"), 20);
+    w.__pbAdvance(20);
+    // At t=20, d20 was scheduled at t=0 but a10 was re-armed at t=10: d20 first.
+    expect(w.log).toEqual(["c5", "a10", "b10", "d20", "a10"]);
   });
 
-  it("supports cancellation while paused and cancellation inside a batched interval", () => {
-    const c = clock();
-    let events = 0;
-    const once = c.window.setTimeout(() => events++, 100);
-    const repeat = c.window.setInterval(() => {
-      events++;
-      c.window.clearInterval(repeat);
-    }, 10);
-    c.window.__pbPauseTimers();
-    c.window.clearTimeout(once);
-    c.window.__pbResumeTimers();
-    c.advance(1000);
-    expect(events).toBe(1);
+  it("timers created while advancing are scheduled from the virtual now", () => {
+    const w = page();
+    w.setTimeout(() => {
+      w.log.push(`outer@${w.__pbNow()}`);
+      w.setTimeout(() => w.log.push(`inner@${w.__pbNow()}`), 50);
+    }, 30);
+    w.__pbAdvance(1000);
+    expect(w.log).toEqual(["outer@30", "inner@80"]);
   });
 
-  it.each([0, -1, Infinity, NaN])("rejects invalid factor %s", (factor) => {
-    expect(() => buildTickPatch(factor)).toThrow(RangeError);
+  it("supports cancellation, including an interval cancelling itself", () => {
+    const w = page();
+    let n = 0;
+    const once = w.setTimeout(() => n++, 100);
+    const repeat = w.setInterval(() => { n++; w.clearInterval(repeat); }, 10);
+    w.clearTimeout(once);
+    w.__pbAdvance(1000);
+    expect(n).toBe(1);
+  });
+
+  it("clamps zero delays so a self-rescheduling timeout cannot stall", () => {
+    const w = page();
+    let n = 0;
+    const loop = () => { n++; w.setTimeout(loop, 0); };
+    w.setTimeout(loop, 0);
+    w.__pbAdvance(100);
+    expect(n).toBe(100);
+  });
+
+  it("keeps running other timers when one throws, and counts the error", () => {
+    const w = page();
+    let ok = 0;
+    w.setInterval(() => { throw new Error("boom"); }, 10);
+    w.setInterval(() => ok++, 10);
+    w.__pbAdvance(30);
+    expect(ok).toBe(3);
+    expect(w.__pbTimerErrors()).toBe(3);
+  });
+
+  it("is deterministic: identical schedules give identical traces", () => {
+    const trace = () => {
+      const w = page();
+      let x = 1;
+      w.setInterval(() => { x = (x * 31 + 7) % 1009; w.log.push(String(x)); }, 7);
+      w.setInterval(() => w.log.push(`t${w.__pbNow()}`), 13);
+      w.__pbAdvance(500);
+      return w.log.join(",");
+    };
+    expect(trace()).toBe(trace());
+  });
+
+  it.each([-1, Infinity, NaN])("rejects invalid advance %s", (ms) => {
+    // The patch runs in a separate vm realm, so match by message, not class.
+    expect(() => page().__pbAdvance(ms)).toThrow(/invalid advance/);
   });
 });

@@ -20,7 +20,11 @@
     "test": "vitest run --exclude '**/scripted-bot.test.ts' --exclude '**/.worktrees/**'",
     "test:e2e": "vitest run packages/runner/tests/scripted-bot.test.ts",
     "typecheck": "tsc -p tsconfig.base.json --noEmit",
-    "web": "tsx apps/web/serve.ts"
+    "web": "tsx apps/web/serve.ts",
+    "verify": "tsx packages/verify/scripts/verify.ts",
+    "submit": "tsx packages/board/scripts/submit.ts",
+    "board": "tsx packages/board/scripts/build-board.ts",
+    "play": "tsx packages/runner/scripts/play.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
