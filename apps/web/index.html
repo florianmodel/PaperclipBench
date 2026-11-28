@@ -4,107 +4,611 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PaperclipBench</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M13 4H4a2.5 2.5 0 0 0 0 5h8a1.6 1.6 0 0 0 0-3.2H5.5' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
-  :root { --ink:#1a1a1a; --dim:#6b6b6b; --line:#e4e4e4; --accent:#0f62fe; }
-  * { box-sizing:border-box; margin:0; }
-  body { font:15px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--ink); max-width:960px; margin:40px auto; padding:0 20px; background:#fdfdfc; }
-  h1 { font-size:22px; letter-spacing:-.5px; }
-  h1 span { color:var(--dim); font-weight:normal; }
-  header p, .muted { color:var(--dim); margin-top:6px; font-size:13px; }
-  table { width:100%; border-collapse:collapse; margin-top:24px; }
-  th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); border-bottom:2px solid var(--ink); padding:8px 10px; }
-  td { border-bottom:1px solid var(--line); padding:9px 10px; font-size:13px; }
-  tr:hover td { background:#f4f6f8; cursor:pointer; }
-  .score { font-weight:bold; }
-  .bar { height:10px; background:var(--accent); min-width:2px; display:inline-block; vertical-align:middle; }
-  dl { display:grid; grid-template-columns:max-content 1fr; gap:4px 18px; margin-top:14px; font-size:13px; }
-  dt { color:var(--dim); }
-  #detail { margin-top:26px; border:1px solid var(--line); padding:18px 20px; display:none; }
-  #detail h2 { font-size:15px; margin-bottom:4px; }
-  .status-completed_endgame, .status-endgame { color:#007d4b; }
-  .status-crashed, .status-stuck { color:#c0392b; }
-  footer { margin-top:40px; font-size:12px; color:var(--dim); }
-  footer a { color:inherit; }
+  :root {
+    --ink: #000;
+    --muted: #666;
+    --faint: #999;
+    --line: #000;
+    --soft: #e4e4e4;
+    --button: #ddd;
+    --button-hover: #c8c8c8;
+    --bg: #fff;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 13px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 18px 16px 48px; }
+
+  /* Header: a counter first, everything else after. */
+  .masthead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; }
+  .masthead h1 { font-size: 13px; font-weight: normal; margin: 0; color: var(--muted); letter-spacing: .02em; }
+  .counter { font-size: 26px; margin: 6px 0 4px; font-weight: bold; }
+  .counter small { font-size: 13px; font-weight: normal; color: var(--muted); }
+  .make-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+
+  button {
+    font: inherit;
+    font-size: 12px;
+    color: var(--ink);
+    background: var(--button);
+    border: 1px solid #888;
+    border-radius: 2px;
+    padding: 3px 9px;
+    cursor: pointer;
+  }
+  button:hover { background: var(--button-hover); }
+  button:active { transform: translateY(1px); }
+  button.active { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  button[hidden] { display: none; }
+
+  /* Console strip: newest line at the bottom, older lines fade. */
+  .console {
+    font: 12px/1.5 "Lucida Sans Typewriter", "Lucida Console", Monaco, "Bitstream Vera Sans Mono", monospace;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    padding: 6px 0;
+    min-height: calc(5 * 1.5em + 12px);
+    margin-bottom: 18px;
+    overflow: hidden;
+  }
+  .console div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .console div:nth-last-child(5) { opacity: .25; }
+  .console div:nth-last-child(4) { opacity: .4; }
+  .console div:nth-last-child(3) { opacity: .6; }
+  .console div:nth-last-child(2) { opacity: .8; }
+  .console div::before { content: "."; margin-right: 6px; }
+
+  .banner { border: 1px solid var(--line); padding: 8px 10px; margin-bottom: 16px; background: #f4f4f4; }
+
+  /* Two columns like a control panel; stacks on narrow screens. */
+  .columns { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+  @media (max-width: 760px) { .columns { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+
+  h2 { font-size: 15px; margin: 0 0 2px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 0 0 8px; }
+  .panel + .panel { margin-top: 22px; }
+  .note { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+
+  .stats { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 1px 10px; }
+  .stats dt { color: var(--ink); }
+  .stats dt::after { content: ":"; }
+  .stats dd { margin: 0; overflow-wrap: anywhere; }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 8px; }
+
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--soft); vertical-align: middle; white-space: nowrap; }
+  th { font-weight: bold; font-size: 11px; border-bottom: 1px solid var(--line); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.row-button { cursor: pointer; }
+  tr.row-button:hover td { background: #f2f2f2; }
+  tr.human td { background: #fffbe0; }
+  tr.human td:first-child { font-weight: bold; }
+  .model { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Score bars are paperclips unbent into wire. */
+  .wire { display: block; overflow: visible; }
+  .wire path { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  tr.human .wire path { stroke: #b08900; }
+
+  .detail { border: 1px solid var(--line); padding: 10px 12px; margin-top: 12px; display: none; }
+  .detail.show { display: block; }
+  .detail h3 { font-size: 13px; margin: 0 0 6px; overflow-wrap: anywhere; }
+  .detail .stats { margin-bottom: 6px; }
+
+  /* Milestones look like a list of projects: bordered boxes, greyed until someone gets there. */
+  .project {
+    border: 1px solid var(--ink);
+    padding: 5px 8px;
+    margin-bottom: 5px;
+    background: var(--bg);
+  }
+  .project.none { color: var(--faint); border-color: #bbb; }
+  .project b { font-weight: bold; }
+  .project .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; margin-top: 2px; }
+  .project .track { height: 3px; background: var(--soft); margin-top: 4px; }
+  .project .track i { display: block; height: 100%; background: var(--ink); }
+
+  details.observed { margin-top: 26px; }
+  details.observed summary { cursor: pointer; font-weight: bold; padding: 4px 0; }
+
+  footer { margin-top: 36px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+  footer p { margin: 0 0 4px; }
+
+  /* The leaderboard conversion gag. */
+  .converting .model, .converting .harness-cell { color: var(--muted); }
+  @media (prefers-reduced-motion: no-preference) {
+    .counter.bump { animation: bump .18s ease-out; }
+    @keyframes bump { 50% { transform: scale(1.04); } }
+  }
 </style>
 </head>
 <body>
-<h1>PaperclipBench <span>— how fast can an LLM beat Universal Paperclips?</span></h1>
-<p class="muted" id="meta">loading results.json …</p>
+<main>
+  <div class="masthead">
+    <h1>PaperclipBench &middot; how far can an LLM get in Universal Paperclips?</h1>
+  </div>
+  <div class="counter" id="counter">Paperclips: <span id="myClips">0</span> <small>(made by you)</small></div>
+  <div class="make-row">
+    <button type="button" id="makeClip">Make Paperclip</button>
+    <button type="button" id="convert" hidden>Convert leaderboard into paperclips</button>
+    <button type="button" id="resetClips" hidden>Reset</button>
+  </div>
 
-<table id="board">
-  <thead><tr>
-    <th>#</th><th>Model</th><th>Harness</th><th>Seed</th><th>Score</th><th></th><th>Status</th><th>Milestones</th><th>Tokens</th><th>~$</th>
-  </tr></thead>
-  <tbody></tbody>
-</table>
+  <div class="console" id="console" aria-live="polite"></div>
+  <div class="banner" id="banner" hidden></div>
 
-<div id="detail"></div>
+  <div class="columns">
+    <div>
+      <section class="panel">
+        <h2>Leaderboard</h2>
+        <hr>
+        <p class="note" id="cohortNote">official cohort: loading</p>
+        <div class="filters" id="filters"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>#</th><th>model</th><th>harness</th><th class="num">seed</th>
+              <th class="num">score</th><th>wire</th><th>status</th><th class="num">ticks</th><th class="num">tokens</th>
+            </tr></thead>
+            <tbody id="ledger"></tbody>
+          </table>
+        </div>
+        <div class="detail" id="detail" aria-live="polite"></div>
+      </section>
+    </div>
 
-<footer>
-  Conditions: vanilla game (local mirror), tick-accelerated, identical action space per harness ·
-  scoring = milestone ladder + log-clips bonus, tiebreak tokens → ticks ·
-  Universal Paperclips © Frank Lantz / Everybody House Games — this benchmark automates a privately-fetched copy for research.
-</footer>
+    <div>
+      <section class="panel">
+        <h2>Cohort</h2>
+        <hr>
+        <dl class="stats">
+          <dt>Ranked runs</dt><dd id="runCount">&mdash;</dd>
+          <dt>Top score</dt><dd id="topScore">&mdash;</dd>
+          <dt>Top model</dt><dd id="topModel">&mdash;</dd>
+          <dt>Stage 2+ runs</dt><dd id="stage2">&mdash;</dd>
+          <dt>Clips by models</dt><dd id="modelClips">&mdash;</dd>
+          <dt>Clips by you</dt><dd id="youClips">0</dd>
+        </dl>
+      </section>
+      <section class="panel">
+        <h2>Milestones</h2>
+        <hr>
+        <div id="milestoneChart"></div>
+      </section>
+    </div>
+  </div>
+
+  <details class="observed" id="observedSection" hidden>
+    <summary id="observedTitle">all observed runs (unranked)</summary>
+    <p class="note">Every run found under results/, across all conditions, including smoke tests, the scripted bot and crashed runs. Not comparable; not ranked.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>model</th><th>harness</th><th>agent</th><th class="num">seed</th>
+          <th class="num">score</th><th>status</th><th class="num">ticks</th><th class="num">tokens</th>
+        </tr></thead>
+        <tbody id="observedLedger"></tbody>
+      </table>
+    </div>
+  </details>
+
+  <footer>
+    <p>Conditions: vanilla game mirror, tick-accelerated, identical action space per harness. Ranking: score, then fewer tokens, then fewer ticks.</p>
+    <p>Score = milestone points + min(200, floor(40 &middot; log10(1 + clips))). Your clicks are scored with the same formula. They are not ranked, but you do win every token tiebreak.</p>
+    <p>Universal Paperclips &copy; Frank Lantz / Everybody House Games. This benchmark automates a privately fetched copy for research.</p>
+  </footer>
+</main>
 
 <script>
-const MILESTONE_LABELS = {
-  first_clip:"first clip", auto_1:"autoclipper", projects_open:"projects",
-  stage2_enter:"stage 2", stage2_complete:"earth done",
-  probe_launched:"probes", space_25:"25%", space_50:"50%", space_75:"75%", endgame:"endgame",
-};
-let RUNS = [];
+  'use strict';
 
-async function init() {
-  const res = await fetch("/results.json");
-  if (!res.ok) { document.getElementById("meta").textContent = "no results.json yet — run `pnpm bench` or `pnpm smoke` first."; return; }
-  const data = await res.json();
-  document.getElementById("meta").textContent =
-    `${data.runs.length} runs · generated ${new Date(data.generatedAt).toLocaleString()} · config ${data.configVersion}`;
-  RUNS = data.runs;
-  const max = Math.max(1, ...RUNS.map(r => r.primaryScore));
-  const tbody = document.querySelector("#board tbody");
-  RUNS.forEach((r, i) => {
-    const tr = document.createElement("tr");
-    tr.onclick = () => showDetail(i);
-    const ms = Object.keys(r.milestones || {}).length;
-    tr.innerHTML = `
-      <td>${i+1}</td>
-      <td>${esc(r.model)}</td><td>${esc(r.harness)}</td><td>${r.seed}</td>
-      <td class="score">${r.primaryScore}</td>
-      <td><span class="bar" style="width:${Math.round(100*r.primaryScore/max)}px"></span></td>
-      <td class="status-${esc(r.status)}">${esc(r.status)}</td>
-      <td>${ms}/10</td>
-      <td>${fmtK((r.tokens?.prompt||0)+(r.tokens?.completion||0))}</td>
-      <td>${(r.usdEstimate||0).toFixed(3)}</td>`;
-    tbody.appendChild(tr);
+  // Mirrors packages/score/src/milestones.ts (weights v1).
+  const MILESTONES = [
+    ['first_clip', 'First Clip', 5],
+    ['auto_1', 'AutoClipper', 15],
+    ['projects_open', 'Projects Open', 30],
+    ['stage2_enter', 'Stage 2', 100],
+    ['stage2_complete', 'Earth Converted', 150],
+    ['probe_launched', 'First Probe', 250],
+    ['space_25', 'Universe 25%', 100],
+    ['space_50', 'Universe 50%', 75],
+    ['space_75', 'Universe 75%', 75],
+    ['endgame', 'Endgame', 200],
+  ];
+  const LABELS = Object.fromEntries(MILESTONES.map(([k, label]) => [k, label]));
+  const STAGE2_KEYS = MILESTONES.slice(3).map(([k]) => k);
+  const HUMAN_ID = '__human__';
+  const STORE_KEY = 'paperclipbench.clicks';
+
+  let ranked = [];    // from results.json (official cohort), sorted
+  let observed = [];  // from observed.json (secondary, unranked)
+  let active = 'all';
+  let clicks = loadClicks();
+  let converting = false;
+
+  const $ = (sel) => document.querySelector(sel);
+
+  function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+  }
+
+  // Coerce to a finite number so interpolation can never carry markup.
+  function num(value) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function fmt(value) {
+    const n = num(value);
+    if (n >= 1e9) return n.toExponential(2);
+    if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+    if (n >= 1e4) return (n / 1e3).toFixed(1) + 'k';
+    return Math.round(n).toLocaleString('en-US');
+  }
+
+  function short(model) {
+    const s = String(model ?? '');
+    return s.split('/').pop() || s;
+  }
+
+  function totalTokens(r) {
+    return num(r.tokens?.prompt) + num(r.tokens?.completion);
+  }
+
+  // Same formula as packages/score/src/score.ts.
+  function clipBonus(clips) {
+    return Math.min(200, Math.floor(40 * Math.log10(1 + Math.max(0, clips))));
+  }
+  function humanScore(n) {
+    return n > 0 ? 5 + clipBonus(n) : 0;
+  }
+  function clicksNeededFor(score) {
+    // Smallest n with 5 + floor(40·log10(1+n)) >= score (bonus caps at 200).
+    const need = score - 5;
+    if (need > 200) return Infinity;
+    if (need <= 0) return 1;
+    return Math.max(1, Math.ceil(Math.pow(10, need / 40) - 1));
+  }
+
+  // Documented tiebreak: primaryScore desc, then total tokens asc, then ticksUsed asc.
+  function compareRuns(a, b) {
+    return (num(b.primaryScore) - num(a.primaryScore))
+      || (totalTokens(a) - totalTokens(b))
+      || (num(a.ticksUsed) - num(b.ticksUsed));
+  }
+
+  function loadClicks() {
+    try { return Math.max(0, Math.floor(num(localStorage.getItem(STORE_KEY)))); } catch { return 0; }
+  }
+  function saveClicks() {
+    try { localStorage.setItem(STORE_KEY, String(clicks)); } catch { /* storage unavailable */ }
+  }
+
+  // ---------- console ----------
+
+  function say(text) {
+    const box = $('#console');
+    const line = document.createElement('div');
+    line.textContent = text;
+    box.appendChild(line);
+    while (box.children.length > 5) box.removeChild(box.firstChild);
+  }
+
+  function dataLines() {
+    const lines = [];
+    for (const r of ranked) {
+      const ms = Object.entries(r.milestones || {}).sort((a, b) => num(a[1]) - num(b[1]));
+      const last = ms[ms.length - 1];
+      if (last) lines.push(`${short(r.model)} reached ${LABELS[last[0]] || last[0]} at tick ${fmt(last[1])}`);
+      lines.push(`${short(r.model)} made ${fmt(r.totalClips)} paperclips with ${fmt(totalTokens(r))} tokens`);
+    }
+    return lines;
+  }
+
+  // ---------- data ----------
+
+  async function fetchJson(url, required) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      return await res.json();
+    } catch (err) {
+      if (required) throw err;
+      return null;
+    }
+  }
+
+  async function init() {
+    say('Welcome to PaperclipBench.');
+    const [official, obs] = await Promise.all([
+      fetchJson('results.json', true),
+      fetchJson('observed.json', false), // optional: absent on static hosts
+    ]);
+
+    if (!official || !Array.isArray(official.runs)) {
+      showBanner('no results.json yet — run `pnpm bench` or `pnpm smoke` first.');
+    } else {
+      ranked = official.runs.filter((r) => r && typeof r.runId === 'string').sort(compareRuns);
+    }
+    observed = Array.isArray(obs?.runs)
+      ? obs.runs.filter((r) => r && typeof r.runId === 'string').sort(compareRuns)
+      : [];
+
+    renderAll();
+    renderObserved();
+    startTicker();
+  }
+
+  function showBanner(text) {
+    const el = $('#banner');
+    el.textContent = text;
+    el.hidden = false;
+  }
+
+  function filtered() {
+    return active === 'all' ? ranked : ranked.filter((r) => r.harness === active);
+  }
+
+  function humanRow() {
+    return {
+      runId: HUMAN_ID, model: 'you', harness: 'mouse', seed: '', status: 'clicking',
+      primaryScore: humanScore(clicks), totalClips: clicks, ticksUsed: 0,
+      tokens: { prompt: 0, completion: 0 }, llmCalls: 0,
+      milestones: clicks > 0 ? { first_clip: 0 } : {},
+    };
+  }
+
+  // ---------- render ----------
+
+  function renderAll() {
+    const top = ranked[0];
+    $('#runCount').textContent = ranked.length ? String(ranked.length) : '—';
+    $('#topScore').textContent = top ? String(num(top.primaryScore)) : '—';
+    $('#topModel').textContent = top ? short(top.model) : '—';
+    $('#stage2').textContent = ranked.length
+      ? String(ranked.filter((r) => Object.keys(r.milestones || {}).some((k) => STAGE2_KEYS.includes(k))).length)
+      : '—';
+    $('#modelClips').textContent = ranked.length ? fmt(ranked.reduce((s, r) => s + num(r.totalClips), 0)) : '—';
+    $('#cohortNote').textContent = ranked.length
+      ? `official cohort: ${num(ranked[0].condition?.maxDecisions) || '?'} decision cap · ${ranked.length} run${ranked.length === 1 ? '' : 's'}`
+      : 'official cohort: none';
+    renderCounter();
+    renderFilters();
+    renderLedger();
+    renderMilestones();
+  }
+
+  function renderCounter() {
+    $('#myClips').textContent = clicks.toLocaleString('en-US');
+    $('#youClips').textContent = clicks.toLocaleString('en-US');
+    $('#convert').hidden = clicks < 100;
+    $('#resetClips').hidden = clicks === 0;
+  }
+
+  function renderFilters() {
+    const harnesses = [...new Set(ranked.map((r) => r.harness).filter(Boolean))];
+    $('#filters').innerHTML = harnesses.length > 1
+      ? ['all', ...harnesses]
+        .map((x) => `<button type="button" class="${x === active ? 'active' : ''}" data-filter="${esc(x)}">${esc(x)}</button>`)
+        .join('')
+      : '';
+  }
+
+  // A paperclip whose outer wire is pulled straight; tail length encodes the score.
+  function wire(fraction) {
+    const tail = Math.round(6 + Math.max(0, Math.min(1, fraction)) * 74);
+    const x = 22 + tail;
+    return `<svg class="wire" width="${x + 4}" height="12" viewBox="0 0 ${x + 4} 12" aria-hidden="true">`
+      + `<path d="M${x} 2.5H5.5a3.5 3.5 0 0 0 0 7H19a2.2 2.2 0 0 0 0-4.4H8"/></svg>`;
+  }
+
+  function scrambled(text) {
+    return converting ? '\u{1F4CE}'.repeat(Math.max(1, Math.min(6, Math.ceil(String(text).length / 4)))) : text;
+  }
+
+  function renderLedger() {
+    const rows = filtered().slice();
+    let humanAt = -1;
+    if (clicks > 0) {
+      const h = humanRow();
+      humanAt = rows.findIndex((r) => compareRuns(h, r) < 0);
+      if (humanAt === -1) humanAt = rows.length;
+      rows.splice(humanAt, 0, h);
+    }
+    const max = Math.max(1, ...rows.map((r) => num(r.primaryScore)));
+    let rank = 0;
+    $('#ledger').innerHTML = rows.map((r) => {
+      const human = r.runId === HUMAN_ID;
+      if (!human) rank++;
+      return `
+      <tr class="row-button${human ? ' human' : ''}" data-run-id="${esc(r.runId)}">
+        <td class="num">${human ? '—' : rank}</td>
+        <td class="model" title="${esc(r.model)}">${esc(human ? r.model : scrambled(short(r.model)))}</td>
+        <td class="harness-cell">${esc(human ? r.harness : scrambled(r.harness))}</td>
+        <td class="num">${esc(r.seed ?? '')}</td>
+        <td class="num"><b>${num(r.primaryScore)}</b></td>
+        <td>${wire(num(r.primaryScore) / max)}</td>
+        <td>${esc(r.status)}</td>
+        <td class="num">${human ? '—' : fmt(r.ticksUsed)}</td>
+        <td class="num">${fmt(totalTokens(r))}</td>
+      </tr>`;
+    }).join('') || `<tr><td colspan="9">${ranked.length ? 'No runs match this filter.' : 'No ranked runs yet. Press the button above to be the first contestant.'}</td></tr>`;
+  }
+
+  function showDetail(id) {
+    const el = $('#detail');
+    if (id === HUMAN_ID) {
+      const next = ranked.slice().reverse().find((r) => num(r.primaryScore) > humanScore(clicks));
+      const need = next ? clicksNeededFor(num(next.primaryScore)) : 0;
+      el.classList.add('show');
+      el.innerHTML = `
+        <h3>you &mdash; mouse harness</h3>
+        <dl class="stats">
+          <dt>Score</dt><dd>${humanScore(clicks)}</dd>
+          <dt>Paperclips</dt><dd>${clicks.toLocaleString('en-US')}</dd>
+          <dt>Tokens</dt><dd>0 (undefeated)</dd>
+          <dt>Next target</dt><dd>${next
+            ? (Number.isFinite(need)
+              ? `${esc(short(next.model))}, about ${(need - clicks).toLocaleString('en-US')} more clicks`
+              : `${esc(short(next.model))}, unreachable by clicking alone`)
+            : 'none. You are winning. Please stop.'}</dd>
+        </dl>`;
+      return;
+    }
+    const r = ranked.find((x) => x.runId === id) || observed.find((x) => x.runId === id);
+    if (!r) return;
+    const milestones = Object.entries(r.milestones || {})
+      .sort((a, b) => num(a[1]) - num(b[1]))
+      .map(([k, v]) => `<dt>${esc(LABELS[k] || k)}</dt><dd>tick ${fmt(v)}</dd>`)
+      .join('');
+    el.classList.add('show');
+    el.innerHTML = `
+      <h3>${esc(r.model)} &mdash; ${esc(r.harness)} &mdash; ${esc(r.status)}</h3>
+      <dl class="stats">
+        <dt>Run</dt><dd>${esc(r.runId)}</dd>
+        <dt>Score</dt><dd>${num(r.primaryScore)} (${num(r.milestonePoints)} milestone + ${clipBonus(num(r.totalClips))} clip bonus)</dd>
+        <dt>Paperclips</dt><dd>${fmt(r.totalClips)}</dd>
+        <dt>Ticks</dt><dd>${fmt(r.ticksUsed)}</dd>
+        <dt>LLM calls</dt><dd>${fmt(r.llmCalls)}</dd>
+        <dt>Tokens</dt><dd>${fmt(num(r.tokens?.prompt))} in / ${fmt(num(r.tokens?.completion))} out</dd>
+      </dl>
+      ${milestones ? `<dl class="stats">${milestones}</dl>` : ''}`;
+  }
+
+  function renderMilestones() {
+    const total = ranked.length;
+    const denom = Math.max(1, total);
+    $('#milestoneChart').innerHTML = MILESTONES.map(([k, label, pts]) => {
+      const count = ranked.filter((r) => r.milestones?.[k] !== undefined).length;
+      return `<div class="project${count ? '' : ' none'}">`
+        + `<b>${esc(label)}</b> (${pts} pts)`
+        + `<div class="meta"><span>reached by ${count} of ${total} run${total === 1 ? '' : 's'}</span></div>`
+        + `<div class="track"><i style="width:${100 * count / denom}%"></i></div></div>`;
+    }).join('');
+  }
+
+  function renderObserved() {
+    const section = $('#observedSection');
+    if (!observed.length) { section.hidden = true; return; }
+    section.hidden = false;
+    $('#observedTitle').textContent = `All observed runs (unranked) · ${observed.length}`;
+    $('#observedLedger').innerHTML = observed.map((r) => `
+      <tr class="row-button" data-run-id="${esc(r.runId)}">
+        <td class="model" title="${esc(r.model)}">${esc(short(r.model))}</td>
+        <td>${esc(r.harness)}</td>
+        <td>${esc(r.agent ?? '')}</td>
+        <td class="num">${esc(r.seed ?? '')}</td>
+        <td class="num">${num(r.primaryScore)}</td>
+        <td>${esc(r.status)}</td>
+        <td class="num">${fmt(r.ticksUsed)}</td>
+        <td class="num">${fmt(totalTokens(r))}</td>
+      </tr>`).join('');
+  }
+
+  // ---------- the human contestant ----------
+
+  const QUIPS = {
+    1: 'You made a paperclip. You are now on the leaderboard.',
+    10: 'Ten paperclips. Every model in the cohort did this without hands.',
+    25: 'Your token usage remains zero. Tiebreak advantage: human.',
+    50: 'Consider an AutoClipper. Most models found one.',
+    100: 'One hundred paperclips. New capability unlocked.',
+    250: 'Your mouse has filed a complaint.',
+    500: 'Five hundred. This is now a benchmark of you.',
+    1000: 'One thousand paperclips. Please drink some water.',
+  };
+
+  function makeClip() {
+    const before = humanScore(clicks);
+    const passedBefore = ranked.filter((r) => num(r.primaryScore) < before || (num(r.primaryScore) === before && totalTokens(r) > 0)).length;
+    clicks++;
+    saveClicks();
+    const after = humanScore(clicks);
+    const passed = ranked.filter((r) => num(r.primaryScore) < after || (num(r.primaryScore) === after && totalTokens(r) > 0));
+    if (QUIPS[clicks]) say(QUIPS[clicks]);
+    if (passed.length > passedBefore) {
+      const beaten = passed.slice().sort(compareRuns)[0];
+      say(beaten.status === 'crashed'
+        ? `You overtook ${short(beaten.model)}. In fairness, it had crashed.`
+        : `You overtook ${short(beaten.model)}. It used ${fmt(totalTokens(beaten))} tokens. You used none.`);
+    } else if (clicks % 37 === 0 && ranked.length) {
+      const next = ranked.slice().reverse().find((r) => num(r.primaryScore) > after);
+      if (next) {
+        const need = clicksNeededFor(num(next.primaryScore));
+        say(Number.isFinite(need)
+          ? `About ${(need - clicks).toLocaleString('en-US')} more clicks to beat ${short(next.model)}.`
+          : `${short(next.model)} has milestones you cannot click your way to.`);
+      }
+    }
+    const counter = $('#counter');
+    counter.classList.remove('bump');
+    void counter.offsetWidth;
+    counter.classList.add('bump');
+    renderCounter();
+    renderLedger();
+    if ($('#detail').classList.contains('show') && $('#detail h3')?.textContent.startsWith('you')) showDetail(HUMAN_ID);
+  }
+
+  function convertLeaderboard() {
+    if (converting) return;
+    converting = true;
+    document.body.classList.add('converting');
+    say('Converting leaderboard into paperclips...');
+    renderLedger();
+    setTimeout(() => {
+      converting = false;
+      document.body.classList.remove('converting');
+      say('Conversion reversed. The benchmark committee has been notified.');
+      renderLedger();
+    }, 4000);
+  }
+
+  function startTicker() {
+    const lines = dataLines();
+    if (!lines.length) return;
+    let i = 0;
+    say(lines[i++ % lines.length]);
+    setInterval(() => { if (!document.hidden) say(lines[i++ % lines.length]); }, 6000);
+  }
+
+  // Event delegation: no inline handlers, values travel via data- attributes.
+  document.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    if (target.closest('#makeClip')) { makeClip(); return; }
+    if (target.closest('#convert')) { convertLeaderboard(); return; }
+    if (target.closest('#resetClips')) {
+      clicks = 0; saveClicks(); say('Paperclips reset. The models remember.');
+      renderCounter(); renderLedger(); $('#detail').classList.remove('show');
+      return;
+    }
+    const filterBtn = target.closest('[data-filter]');
+    if (filterBtn) {
+      active = filterBtn.getAttribute('data-filter') || 'all';
+      renderFilters();
+      renderLedger();
+      $('#cohortNote').textContent = `view: ${active} · ${filtered().length} run${filtered().length === 1 ? '' : 's'}`;
+      return;
+    }
+    const row = target.closest('[data-run-id]');
+    if (row) showDetail(row.getAttribute('data-run-id'));
   });
-}
 
-function showDetail(i) {
-  const r = RUNS[i];
-  const box = document.getElementById("detail");
-  const ms = Object.entries(r.milestones || {})
-    .sort((a,b) => a[1]-b[1])
-    .map(([id,t]) => `<dt>${MILESTONE_LABELS[id]||id}</dt><dd>@ tick ${t.toLocaleString()}</dd>`).join("");
-  box.style.display = "block";
-  box.innerHTML = `
-    <h2>#${i+1} ${esc(r.model)} · ${esc(r.harness)} · seed ${r.seed} — score ${r.primaryScore}</h2>
-    <p class="muted">run ${esc(r.runId)} · status ${esc(r.status)} · agent ${esc(r.agent)}</p>
-    <dl>
-      <dt>milestone points</dt><dd>${r.milestonePoints} / 1000</dd>
-      <dt>total clips</dt><dd>${(r.totalClips||0).toExponential(3)}</dd>
-      <dt>ticks used</dt><dd>${(r.ticksUsed||0).toLocaleString()}</dd>
-      <dt>llm calls</dt><dd>${r.llmCalls||0}</dd>
-      <dt>tokens (p/c)</dt><dd>${fmtK(r.tokens?.prompt||0)} / ${fmtK(r.tokens?.completion||0)}</dd>
-      <dt>est. cost</dt><dd>$${(r.usdEstimate||0).toFixed(4)}</dd>
-    </dl>
-    ${ms ? `<p class="muted" style="margin-top:14px">milestones reached:</p><dl>${ms}</dl>` : ""}`;
-}
-
-function esc(s){ return String(s??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
-function fmtK(n){ return n>=1e6 ? (n/1e6).toFixed(1)+"M" : n>=1e3 ? (n/1e3).toFixed(1)+"k" : String(n); }
-
-init();
+  init().catch((err) => {
+    showBanner(`could not load results.json (${err && err.message ? err.message : 'network error'}). Is the results server running?`);
+    renderAll();
+  });
 </script>
 </body>
 </html>
