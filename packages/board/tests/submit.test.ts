@@ -6,12 +6,12 @@ import path from "node:path";
 import { runSubmit, type SubmitDeps } from "../src/submit.js";
 import { scanText } from "../src/secrets.js";
 
-function makeRun(extraLine = "") {
+function makeRun(extraLine = "", meta: Record<string, unknown> = { seed: 2 }) {
   const results = mkdtempSync(path.join(tmpdir(), "pb-res-"));
   const dir = path.join(results, "runs", "abc123");
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "summary.json"), JSON.stringify({ runId: "abc123", model: "vendor/m", harness: "narrated", seed: 2, agent: "llm", primaryScore: 77 }));
-  writeFileSync(path.join(dir, "abc123.jsonl"), `{"t":"run_start","meta":{"seed":2}}\n${extraLine}\n`);
+  writeFileSync(path.join(dir, "abc123.jsonl"), `${JSON.stringify({ t: "run_start", meta })}\n${extraLine}\n`);
   return results;
 }
 
@@ -76,12 +76,15 @@ describe("runSubmit", () => {
     expect(d.publish).not.toHaveBeenCalled();
   });
 
-  it("agent track requires a label and uses it", async () => {
+  it("agent track uses the label recorded in the run and refuses a different one", async () => {
     const agentReport = async () => ({ ok: true, errors: [], warnings: [], track: "agent" as const });
     const noLabel = await runSubmit({ runId: "abc123", resultsDir: makeRun(), dryRun: true }, deps({ verifyRunDir: agentReport }));
     expect(noLabel.ok).toBe(false);
+    const labelled = () => makeRun("", { seed: 2, agentLabel: "Claude Code" });
+    const mismatch = await runSubmit({ runId: "abc123", resultsDir: labelled(), dryRun: true, label: "Other" }, deps({ verifyRunDir: agentReport }));
+    expect(mismatch.ok).toBe(false);
     const d = deps({ verifyRunDir: agentReport });
-    const r = await runSubmit({ runId: "abc123", resultsDir: makeRun(), dryRun: false, label: "Claude Code" }, d);
+    const r = await runSubmit({ runId: "abc123", resultsDir: labelled(), dryRun: false }, d);
     expect(r.ok).toBe(true);
     expect((d.publish as any).mock.calls[0][0].title).toBe("submission: agent Claude Code seed 2");
   });

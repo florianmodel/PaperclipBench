@@ -33,7 +33,7 @@ export type RunEvent =
 
 export type ActionSource = "llm" | "scripted" | "external" | "fallback_noop";
 
-export type EndReason = "endgame" | "max_decisions" | "stuck" | "budget_exhausted" | "crashed";
+export type EndReason = "endgame" | "max_decisions" | "stuck" | "budget_exhausted" | "crashed" | "agent_stopped";
 
 export interface RunEndTotals {
   decisions: number;

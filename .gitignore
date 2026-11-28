@@ -6,3 +6,4 @@ results/
 dist/
 .DS_Store
 *.log
+.play/

@@ -30,9 +30,9 @@ A milestone-ladder composite score (0–1000 base points) plus a clip bonus:
 The fairness contract every run is held to:
 
 - **Vanilla game mirror, self-hosted.** A stock copy of Universal Paperclips is fetched once via `pnpm setup:game` from a pinned commit of a third-party GitHub mirror ([`jgmize/paperclips`](https://github.com/jgmize/paperclips)) and served locally by the harness. The game files' sha256 is pinned too: setup refuses a download that doesn't match, and runs refuse an installed copy whose files were edited.
-- **Tick-rate patch honoring `tickFactor`.** The game loop is patched so simulated ticks advance at a controlled rate: multi-fire timers get compensation and single-fire paths use one `setTimeout`, preserving the configured timer acceleration. Game timers pause before model observations and remain paused through model calls, retries, and action execution; provider latency contributes no simulated time. Host scheduling can still affect timer cadence, so this is not a claim of bit-for-bit deterministic replay.
+- **Deterministic virtual clock.** The page's timers are replaced by a virtual clock: game time moves only when the runner advances it, never while a model is thinking or because a machine is faster. Together with the seeded RNG, a run is fully determined by its seed and the actions taken at each tick, so any run can be replayed exactly. `pnpm tsx packages/runner/scripts/determinism.ts` checks this.
 - **Identical action vocabulary & observation harnesses for all models.** Within a harness, every model sees the same snapshot content (including the result of its previous action) and can take only the same whitelisted actions. Harnesses differ only in format.
-- **Decision cadence + wakeups.** Decisions happen on a fixed tick cadence (default every 300 ticks, checked every 20 ms of wall time), plus additive wakeup triggers (`new_project_visible`, `stage_change`, `wire_exhausted`).
+- **Decision cadence + wakeups.** Decisions happen every 300 game ticks, or earlier when a wakeup trigger fires (`new_project_visible`, `stage_change`, `wire_exhausted`; checked every 25 ticks). A run counts as stuck after 6,000 ticks without any state change.
 - **Per-run caps.** Default limits: 400 decisions, 1,200 LLM calls (always 3 × the decision budget, so reply-repair retries don't eat into decisions), 2M total tokens, $10 estimated spend. The cap is checked before each call, so the last allowed reply is always used.
 - **Fixed sampling.** Every request uses temperature 0.2 and `max_tokens` 4096.
 - **Scripted-bot gate as environment proof.** The scripted integration gate must reach stage 2 before model runs are trusted. It fails if the game mirror is missing. This verifies the stage-1 path, not full-game completion; later stages need separate validation before making full-game claims.
@@ -57,7 +57,7 @@ Free pipeline check (no API key needed):
 pnpm bench --agent=scripted --model=scripted --harness=narrated --max=150
 ```
 
-Stage-2 integration gate (historically ~9 min; test timeout 2 hours; requires the fetched game):
+Stage-2 integration gate (slow: the game needs well over a million ticks to reach stage 2; requires the fetched game):
 
 ```
 pnpm vitest run packages/runner/tests/scripted-bot.test.ts
@@ -89,6 +89,22 @@ pnpm bench --model=opencode/kimi-k2.6 --provider=opencode --harness=json
 | `--provider` | from registry | `openrouter` or `opencode` |
 | `--results` | `results/` | Results root directory |
 
+## Taking part
+
+Anyone can submit verified results, credited to their GitHub account. Point your coding agent at one line:
+
+```
+Fetch and follow the instructions at https://raw.githubusercontent.com/florianmodel/PaperclipBench/master/JOIN.md to join PaperclipBench
+```
+
+Or by hand:
+
+- **Agent track:** your own agent plays, one action at a time: `pnpm play start --seed=1 --label="<agent / model>"`, then `pnpm play observe`, `pnpm play act '<action JSON>'` and `pnpm play end`.
+- **Model track:** run `pnpm bench` for a registry model with your own API key.
+- **Submit:** `pnpm submit <runId>` replays the run locally, scans for secrets and opens a pull request from your fork. CI replays it again against the pinned game, without running any code from the pull request, and merges are published to the leaderboard on GitHub Pages.
+
+Each model (or each person and agent) shows only its best verified run, together with how many attempts there were. What verification proves: the logged actions produce exactly the claimed result under the official conditions, and each model action is what the harness parser reads from the logged reply. It cannot prove which provider generated those replies; that rests on the submitter's GitHub identity. See [docs/participation.md](docs/participation.md) for the full design.
+
 ## Providers
 
 Two OpenAI-compatible gateways are supported; pick with `--provider`:
@@ -116,7 +132,7 @@ Edit `MODEL_REGISTRY` in [`packages/agents/src/registry.ts`](packages/agents/src
 
 ## Data flow
 
-Each run writes an event log (`<run_id>.jsonl`), periodic `checkpoint.json`, and a final `summary.json` under `results/runs/<run_id>/`. Completed runs are cached. Interrupted, crashed, or invalid run directories are never automatically resumed: checkpoints omit full random, timer, and conversation state. Preserve the artifacts and review prior spending before an explicitly planned retry in a fresh results root. Run IDs include the new timing policy, so old results are not reused.
+Each run writes an event log (`<run_id>.jsonl`), periodic `checkpoint.json`, and a final `summary.json` under `results/runs/<run_id>/`. Completed runs are cached. Interrupted, crashed, or invalid run directories are never automatically resumed: checkpoints omit full random, timer, and conversation state. Preserve the artifacts and review prior spending before an explicitly planned retry in a fresh results root. Event logs (schema 2) record the virtual time and a snapshot hash at every decision, which is what replay verification checks. Results from before the virtual clock (config `v1`) are not comparable and are not reused.
 
 Summaries record the effective environment, caps, decision budget, game revision, harness, agent type, timing policy, sampling settings (temperature, `max_tokens`, repair limit) and a hash of the harness prompt. Aggregation accepts one matching condition cohort and refuses to mix incompatible runs. Legacy summaries without full provenance and `crashed` runs (infrastructure failures, not model results) are excluded and counted under `excluded` in `results.json`.
 

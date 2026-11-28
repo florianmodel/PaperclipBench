@@ -8,5 +8,8 @@
     "@pb/harnesses": "workspace:*",
     "@pb/agents": "workspace:*",
     "@pb/score": "workspace:*"
+  },
+  "devDependencies": {
+    "@pb/verify": "workspace:*"
   }
 }

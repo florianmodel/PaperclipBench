@@ -77,6 +77,10 @@ importers:
       '@pb/score':
         specifier: workspace:*
         version: link:../score
+    devDependencies:
+      '@pb/verify':
+        specifier: workspace:*
+        version: link:../verify
 
   packages/score:
     dependencies:

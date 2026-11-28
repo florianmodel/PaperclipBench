@@ -95,8 +95,15 @@ export async function runSubmit(opts: SubmitOptions, deps: SubmitDeps): Promise<
   const summary = asRecord(JSON.parse(await readFile(summaryFile, "utf8")));
   const meta = await readRunMeta(jsonl);
   const track = trackOf(report, summary);
-  const agentLabel = opts.label ?? (typeof meta.agentLabel === "string" ? meta.agentLabel : undefined);
-  if (track === "agent" && !agentLabel) return fail('agent track needs a label: pass --label="<agent name>"');
+  // The label is part of the logged run; a different one would fail verification.
+  const loggedLabel = typeof meta.agentLabel === "string" && meta.agentLabel ? meta.agentLabel : undefined;
+  if (opts.label !== undefined && loggedLabel !== undefined && opts.label !== loggedLabel) {
+    return fail(`--label "${opts.label}" differs from the label recorded in the run ("${loggedLabel}")`, "Omit --label; the recorded label is used.");
+  }
+  if (track === "agent" && !loggedLabel) {
+    return fail("this agent run has no label recorded", 'Start the next run with pnpm play start --label="<agent name>".');
+  }
+  const agentLabel = loggedLabel;
 
   let login: string;
   try {

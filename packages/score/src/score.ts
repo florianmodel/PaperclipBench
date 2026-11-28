@@ -62,6 +62,7 @@ const STATUS_BY_REASON: Record<string, string> = {
   stuck: "stuck",
   budget_exhausted: "budget_exhausted",
   crashed: "crashed",
+  agent_stopped: "stopped_by_agent",
 };
 
 function asNumber(v: unknown): number | undefined {

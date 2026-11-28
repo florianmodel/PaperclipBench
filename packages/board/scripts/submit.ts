@@ -23,7 +23,7 @@ for (const a of process.argv.slice(2)) {
 }
 const runId = positional[0];
 if (!runId) {
-  console.error('usage: pnpm submit <runId> [--results=results] [--label="<agent label>"] [--dry-run]');
+  console.error('usage: pnpm submit <runId> [--results=results] [--dry-run]');
   process.exit(2);
 }
 
