@@ -44,7 +44,8 @@
   button:hover { background: var(--button-hover); }
   button:active { transform: translateY(1px); }
   button.active { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-  button[hidden] { display: none; }
+  button[hidden], [hidden] { display: none; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 
   /* Console strip: newest line at the bottom, older lines fade. */
 
@@ -139,6 +140,7 @@
 </head>
 <body>
 <main>
+  <div id="game">
   <div class="counter" id="counter">Paperclips: <span id="myClips">0</span> <small>(made by you)</small></div>
   <div class="make-row">
     <button type="button" id="makeClip">Make Paperclip</button>
@@ -147,6 +149,7 @@
   </div>
 
   <div class="quip" id="quip" aria-live="polite"></div>
+  </div>
   <div class="banner" id="banner" hidden></div>
 
   <section class="panel" id="milestoneSection">
@@ -159,6 +162,11 @@
     <h2 class="with-link">Leaderboard <a class="jump" href="#join">join with your agent &darr;</a></h2>
     <hr>
     <p class="note" id="boardNote">verified runs, best per (model, setup). Ranked by score, then fewer ticks, then fewer decisions.</p>
+    <div class="tabs" id="tabs" role="group" aria-label="Budget checkpoint">
+      <button type="button" data-cp="400" class="active" aria-pressed="true">Sprint &middot; 400</button>
+      <button type="button" data-cp="1000" aria-pressed="false">1,000</button>
+      <button type="button" data-cp="3000" aria-pressed="false">Marathon &middot; 3,000</button>
+    </div>
     <p class="summary" id="summary"></p>
     <div class="table-wrap">
       <table>
@@ -216,6 +224,7 @@
   let board = null;   // from board.json (verified submissions), optional
   let clicks = loadClicks();
   let converting = false;
+  let cp = '400';     // selected budget checkpoint (decisions); Sprint is the default
 
   const $ = (sel) => document.querySelector(sel);
 
@@ -315,31 +324,51 @@
     el.hidden = false;
   }
 
+  // Rows that have a best run at the selected checkpoint (others are not shown on that tab).
   function boardRows() {
-    return board ? board.rows.filter((r) => r && r.best && typeof r.best === 'object') : [];
+    return board ? board.rows.filter((r) => r && r.bests && typeof r.bests[cp] === 'object' && r.bests[cp] !== null) : [];
   }
+  const bestOf = (r) => r.bests[cp] || {};
 
   // ---------- render ----------
 
   // The leaderboard's best runs, as the summary line and milestone ladder use them.
   function statRuns() {
-    return boardRows().map((r) => ({ model: r.model, score: num(r.best.score), milestones: r.best.milestones || {}, clips: num(r.best.totalClips) }))
+    return boardRows().map((r) => ({ model: r.model, score: num(bestOf(r).score), milestones: bestOf(r).milestones || {}, clips: num(bestOf(r).totalClips) }))
       .sort((a, b) => b.score - a.score);
   }
 
   function renderSummary() {
     const runs = statRuns();
     const el = $('#summary');
-    if (!runs.length) { el.innerHTML = `No ranked runs yet &middot; <span id="youClips">${clicks.toLocaleString('en-US')}</span> clips made by you`; return; }
+    const you = cp === '400' ? ` &middot; <b id="youClips">${clicks.toLocaleString('en-US')}</b> by you` : '';
+    if (!runs.length) { el.innerHTML = cp === '400' ? `No ranked runs yet &middot; <span id="youClips">${clicks.toLocaleString('en-US')}</span> clips made by you` : 'No ranked runs at this budget yet'; return; }
     const top = runs[0];
     const stage2 = runs.filter((r) => Object.keys(r.milestones).some((k) => STAGE2_KEYS.includes(k))).length;
     const clips = runs.reduce((s, r) => s + r.clips, 0);
     el.innerHTML = `<b>${runs.length}</b> ranked &middot; top score <b>${top.score}</b> (${esc(short(top.model))})`
       + ` &middot; <b>${stage2}</b> reached stage 2 &middot; <b>${fmt(clips)}</b> clips made by models`
-      + ` &middot; <b id="youClips">${clicks.toLocaleString('en-US')}</b> by you`;
+      + you;
+  }
+
+  function renderTabs() {
+    document.querySelectorAll('#tabs button').forEach((b) => {
+      const on = b.getAttribute('data-cp') === cp;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    $('#game').hidden = cp !== '400';
+  }
+
+  function selectCheckpoint(next) {
+    if (next === cp) return;
+    cp = next;
+    $('#boardDetail').classList.remove('show');
+    renderAll();
   }
 
   function renderAll() {
+    renderTabs();
     renderSummary();
     renderCounter();
     renderBoard();
@@ -358,7 +387,7 @@
 
   // Normalise a board.json row (or the human contestant) into one display shape.
   function boardEntry(r) {
-    const b = r.best || {};
+    const b = bestOf(r);
     const agent = r.track === 'agent';
     const label = String(r.setup ?? '').replace(/^agent:/, '') || b.agentLabel || '';
     return {
@@ -367,7 +396,7 @@
       setup: agent ? `own agent: ${label}` : String(r.setup ?? b.harness ?? ''),
       score: num(b.score), ticks: b.ticks, decisions: b.decisions,
       tokens: b.tokens === null || b.tokens === undefined ? null : num(b.tokens),
-      github: b.github, verified: b.verified === true, attempts: num(r.attempts),
+      github: b.github, verified: b.verified === true, attempts: num(r.attempts && r.attempts[cp]),
       runId: String(b.runId ?? ''),
     };
   }
@@ -385,7 +414,7 @@
 
   function renderBoard() {
     const rows = boardRows().map(boardEntry);
-    if (clicks > 0) {
+    if (clicks > 0 && cp === '400') {
       const h = humanEntry();
       let at = rows.findIndex((r) => cmpEntry(h, r) < 0);
       if (at === -1) at = rows.length;
@@ -410,12 +439,13 @@
         <td class="opt">${r.verified ? '<span class="badge" title="replayed by CI">verified</span>' : ''}</td>
         <td class="attempts opt2">${r.attempts ? `best of ${r.attempts}` : ''}</td>
       </tr>`;
-    }).join('') || `<tr><td colspan="11">${board ? 'No verified submissions yet. Be the first: use the join instructions above.' : 'No leaderboard data yet. Press the button above to be the first contestant.'}</td></tr>`;
+    }).join('') || `<tr><td colspan="11">${board ? (cp === '400' ? 'No verified submissions yet. Be the first: use the join instructions above.' : 'No runs at this budget yet. Longer runs count here once they reach it.') : 'No leaderboard data yet. Press the button above to be the first contestant.'}</td></tr>`;
   }
 
   function renderCounter() {
     $('#myClips').textContent = clicks.toLocaleString('en-US');
-    $('#youClips').textContent = clicks.toLocaleString('en-US');
+    const you = $('#youClips');
+    if (you) you.textContent = clicks.toLocaleString('en-US');
     $('#convert').hidden = clicks < 100;
     $('#resetClips').hidden = clicks === 0;
   }
@@ -491,9 +521,9 @@
   function communityCards() {
     const rows = boardRows();
     const have = {
-      submissions: rows.reduce((n, r) => n + (num(r.attempts) || 1), 0),
-      'own-agent runs': rows.filter((r) => r.track === 'agent').reduce((n, r) => n + (num(r.attempts) || 1), 0),
-      players: new Set(rows.flatMap((r) => r.contributors || (r.best.github ? [r.best.github] : []))).size,
+      submissions: rows.reduce((n, r) => n + (num(r.attempts && r.attempts[cp]) || 1), 0),
+      'own-agent runs': rows.filter((r) => r.track === 'agent').reduce((n, r) => n + (num(r.attempts && r.attempts[cp]) || 1), 0),
+      players: new Set(rows.flatMap((r) => r.contributors || (bestOf(r).github ? [bestOf(r).github] : []))).size,
       models: new Set(rows.map((r) => r.model)).size,
     };
     return COMMUNITY.map(([title, unit, need, flavor]) => {
@@ -576,6 +606,8 @@
   document.addEventListener('click', (event) => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
+    const tab = target.closest('#tabs button[data-cp]');
+    if (tab) { selectCheckpoint(tab.getAttribute('data-cp')); return; }
     if (target.closest('#makeClip')) { makeClip(); return; }
     if (target.closest('#copyJoin')) { copyJoin(target.closest('#copyJoin')); return; }
     if (target.closest('#convert')) { convertLeaderboard(); return; }
