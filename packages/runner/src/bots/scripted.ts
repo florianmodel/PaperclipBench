@@ -145,12 +145,15 @@ export function scriptedDecision(s: Snapshot): Action {
     if (can("new_tourney")) return { type: "new_tourney" };
   }
 
-  // 3. Trust-budgeted self-improvement. Memory stays minimal through the
-  //    creativity phase (just enough for chain purchases like New Slogan /
-  //    Jingle at 2500 / 4500 ops) so saturation happens fast; processors get
-  //    every other trust point (refill speed + creativity speed). After the
-  //    phase, expansion becomes demand-driven for the big op projects
-  //    (MegaClippers 12k, HypnoDrones 70k).
+  // 3. Trust-budgeted hardware. The game only lets a processor or memory be
+  //    added while trust > processors + memory, so trust is one budget shared
+  //    by both. Memory gates progress: the chain needs 20k-70k ops and ops
+  //    cap at memory*1000. So memory expands first and processors only get
+  //    the trust left over after the next expansion is funded. Every extra
+  //    processor is trust the memory ladder cannot use, so they stay minimal.
+  //    Three is the floor: ops must refill fast enough to saturate the
+  //    ceiling, since creativity accrues only there. Pre-creativity, memory
+  //    stays small so saturation comes quickly.
   let memExpandTo = Infinity;
   for (const p of s.projects) {
     if (p.purchased) continue;
@@ -162,36 +165,27 @@ export function scriptedDecision(s: Snapshot): Action {
       memExpandTo = Math.min(memExpandTo, Math.ceil(cost / 1000));
     }
   }
-  // Trust is the win condition: past 92, stop converting it into hardware.
-  if (s.trust < 92 && s.trust > s.processors + s.memory + 1) {
-    const budget = s.trust - 1;
-    // Processors saturate quickly (creativity speed and refill have diminishing
-    // returns); hoarding trust in them wedges later memory expansions behind
-    // the strict trust > proc+mem purchase gate. Post-creativity the cap drops
-    // so demand-driven memory (12k -> 70k ops chains) always has headroom.
-    if (!creativityReady) {
-      const wantMemory = Math.min(5, Math.max(s.memory, memExpandTo === Infinity ? 2 : memExpandTo));
-      if (wantMemory > s.memory && can("add_memory")) return { type: "add_memory" };
-      // Preserve headroom when a known expansion is coming.
-      if (!(memExpandTo !== Infinity && memExpandTo > s.memory)) {
-        const wantProcessors = Math.min(memExpandTo === Infinity ? 8 : 6, budget);
-        if (s.processors < wantProcessors && can("add_processor")) return { type: "add_processor" };
-      }
-    } else {
-      // Pending expansions win immediately - otherwise the proc/mem seesaw
-      // wedges at exactly trust == proc+mem+1 and op-gated chains stall.
-      const wantMemory =
-        memExpandTo === Infinity ? s.memory : Math.min(Math.max(s.memory, memExpandTo), budget);
-      if (wantMemory > s.memory && can("add_memory")) return { type: "add_memory" };
-      const needExpand = memExpandTo !== Infinity && memExpandTo > s.memory;
-      if (!needExpand) {
-        // Grow processors only into headroom that pending expansions leave.
-        const procRoom =
-          memExpandTo === Infinity ? budget - s.memory : Math.max(0, budget - memExpandTo);
-        const wantProcessors = Math.max(4, Math.min(procRoom, 12));
-        if (s.processors < wantProcessors && can("add_processor")) return { type: "add_processor" };
-      }
-    }
+  // Chain ops steps in thousands: CEV 20k, Cure 25k, World Peace 30k, Global
+  // Warming 50k, HypnoDrones 70k. A project's ops cost only shows once the
+  // project is visible, but buying it needs ops >= cost and ops never exceed
+  // memory*1000, so memory already covers every step that was bought. The
+  // smallest step above current memory is therefore the next expansion
+  // whether or not its project is visible yet, and it must be reserved.
+  if (creativityReady) {
+    const step = [20, 25, 30, 50, 70].find((k) => k > s.memory);
+    if (step !== undefined) memExpandTo = Math.min(memExpandTo, step);
+  }
+  const memWant = creativityReady
+    ? (memExpandTo === Infinity ? s.memory : memExpandTo)
+    : Math.min(5, Math.max(s.memory, memExpandTo === Infinity ? 2 : memExpandTo));
+  if (s.memory < memWant && can("add_memory")) return { type: "add_memory" };
+  if (s.processors < 3 && can("add_processor")) return { type: "add_processor" };
+  if (creativityReady && s.trust < 92 && s.processors < 12) {
+    // Buying one more processor must still leave room for the pending
+    // expansion: room = trust - 1 - proc - mem, and the game needs room >= 0.
+    const pending = memExpandTo === Infinity ? 0 : Math.max(0, memExpandTo - s.memory);
+    const room = s.trust - 1 - s.processors - s.memory;
+    if (room >= pending + 1 && can("add_processor")) return { type: "add_processor" };
   }
 
   // 4. Pricing: margin must clear WIRE PARITY. Every clip produced consumes
