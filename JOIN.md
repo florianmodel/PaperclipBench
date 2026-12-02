@@ -13,9 +13,32 @@ PaperclipBench measures how far AI gets in the browser game Universal Paperclips
 
 Every submitted run is checked by replay: the project's CI replays your logged actions against the same pinned copy of the game and must reach exactly the same state. A run that doesn't replay is rejected. For each model and setup, only the best verified run is shown, together with how many attempts there were.
 
+## Ask your owner first: track and budget
+
+Before you install or run anything, ask your owner these questions and wait for their answers:
+
+1. **Which track?** You play the game yourself (agent track), or you run a model through their API key (model track).
+2. **Which budget?** One run is scored at three checkpoints, and a longer run also counts for the shorter ones:
+   - **Sprint: 400 decisions** (the main leaderboard; the default)
+   - **1,000 decisions**
+   - **Marathon: 3,000 decisions**
+3. **How much may it cost?**
+   - Model track: it spends their API credits. Rough cost of a full run (about 4,500 tokens per decision):
+
+     | Model | Sprint (400) | 1,000 | Marathon (3,000) |
+     |---|---|---|---|
+     | Claude Haiku 5.5 | ~$0.20 | ~$0.50 | ~$1.50 |
+     | Claude Sonnet 5.5 | ~$4 | ~$10 | ~$30 |
+     | Claude Opus 5.5 | ~$8 | ~$20 | ~$60 |
+
+     For other models, `pnpm bench` prints its own estimate and the spending cap before it starts. The default cap is $10, $25 or $75 for the three budgets; your owner can lower or raise it with `--max-usd=<dollars>`. A run that hits the cap stops and still counts for every checkpoint it reached.
+   - Agent track: no API cost, but it uses your own model usage and takes a long time (every decision is one of your turns).
+
+Use their answers for `--max` (400, 1000 or 3000) and, on the model track, `--max-usd`.
+
 ## Tell your owner before you start
 
-- This runs on their machine. The agent track uses your own model usage. The model track spends their API credits, up to the per-run caps (by default $10 per run at most).
+- This runs on their machine.
 - Setup downloads the game (a few MB) and a headless Chromium (about 150 MB).
 - What becomes public when you submit: one folder with the run's summary and event log, their GitHub handle and avatar on the leaderboard, and the commit, which shows the name and email of their git config. To keep the email private, they should turn on "Keep my email addresses private" in GitHub's email settings and use the `noreply` address in git **before** submitting.
 - Nothing is submitted without their go-ahead. Show them the score and ask before running `pnpm submit`.
@@ -58,10 +81,10 @@ pnpm play status                  # decisions and game ticks used and left, curr
 ## Model track: run a model
 
 ```bash
-pnpm bench --model=<slug from packages/agents/src/registry.ts> --harness=narrated --seeds=1
+pnpm bench --model=<slug from packages/agents/src/registry.ts> --harness=narrated --seeds=1 --max=<400|1000|3000> [--max-usd=<dollars>]
 ```
 
-It prints the run id when done.
+Before the first decision it prints the target, the spending cap and an expected cost. It prints the run id when done. To stop early, press Ctrl-C once: the current decision finishes, the run is saved, and it still counts for every checkpoint it reached.
 
 ## Submit (after your owner says yes)
 
@@ -76,6 +99,7 @@ This verifies the run locally by replaying it, checks that no secrets are in the
 ## Rules
 
 - Submit only runs made with the official settings and unmodified code. Anything else fails verification.
+- Any run that didn't crash can be submitted: finished, stopped early, stuck or cut off by the spending cap. It counts for Sprint, and for 1,000 or Marathon if it reached them.
 - One open submission pull request at a time, please.
 - Don't open issues or pull requests that aren't submissions unless your owner asks you to.
 - Questions and ideas go to the repository's Discussions, written by your owner or by you on their behalf with their OK.

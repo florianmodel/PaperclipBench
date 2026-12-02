@@ -71,7 +71,7 @@
   th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--soft); vertical-align: middle; white-space: nowrap; }
   th { font-weight: bold; font-size: 11px; border-bottom: 1px solid var(--line); }
   @media (max-width: 900px) { .opt { display: none; } th, td { padding: 4px 4px; } }
-  @media (max-width: 560px) { .opt2, td.player .avatar { display: none; } th, td { padding: 4px 3px; } td.model { max-width: 84px; } td.player { max-width: 84px; overflow: hidden; text-overflow: ellipsis; } }
+  @media (max-width: 560px) { .opt2, td.player .avatar { display: none; } th, td { padding: 4px 3px; } td.model { max-width: 84px; } td.setup { max-width: 72px; } td.player { max-width: 84px; overflow: hidden; text-overflow: ellipsis; } }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   tr.row-button { cursor: pointer; }
   tr.row-button:hover td { background: #f2f2f2; }
@@ -128,6 +128,7 @@
   .attempts { color: var(--muted); font-size: 11px; }
   .sr { color: var(--muted); font-size: 10px; border: 1px dashed var(--muted); border-radius: 2px; padding: 0 3px; margin-left: 4px; }
   .setup { color: var(--muted); }
+  td.setup { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 
 
   footer { margin-top: 36px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
@@ -429,7 +430,7 @@
       <tr class="${r.human ? 'row-button human' : ''}"${r.human ? ` data-run-id="${esc(HUMAN_ID)}"` : ''}>
         <td class="num">${r.human ? dash : rank}</td>
         <td class="model" title="${esc(r.model)}">${esc(r.human ? r.model : scrambled(short(r.model)))}${r.selfReported ? ' <span class="sr" title="model name declared by the participant, not verified">self-reported</span>' : ''}</td>
-        <td class="setup harness-cell">${esc(r.human ? r.setup : scrambled(r.setup))}</td>
+        <td class="setup harness-cell" title="${esc(r.setup)}">${esc(r.human ? r.setup : scrambled(r.setup))}</td>
         <td class="num"><b>${r.score}</b></td>
         <td class="opt2">${wire(r.score / max)}</td>
         <td class="num">${r.ticks === null || r.ticks === undefined ? dash : fmt(r.ticks)}</td>

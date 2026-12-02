@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.2.0: budget checkpoints
+
+- **One run, three budgets.** Every run is scored at checkpoints of 400 (Sprint), 1,000 and 3,000 (Marathon) decisions, each with 7,500 game ticks per decision. Choose a target with `--max=400|1000|3000` (default 400). A run always counts for Sprint, and for the longer budgets if it reached them; the leaderboard has a tab per checkpoint. Checkpoint scores are logged during the run and re-checked by replay.
+- **Any run can be submitted.** Runs that stop early (Ctrl-C, `pnpm play end`), get stuck or hit the spending cap all verify and count for the checkpoints they reached. Ctrl-C in `pnpm bench` now finishes the current decision and saves the run instead of crashing it.
+- **Spending you choose.** Caps scale with the target ($10, $25, $75). `--max-usd` changes the cap, and `pnpm bench` prints the target, cap and expected cost before it starts. JOIN.md now has the agent ask its owner for track, budget and spending first.
+- **Batch building.** `make_harvester` and `make_wire_drone` take `n` of 1, 10, 100 or 1000; `make_farm` and `make_battery` take 1, 10 or 100, matching the game's own buttons. Stage 2 needs thousands of drones, which was impractical one per decision.
+- **Condition v3.** Target and caps are no longer part of the run condition, so runs with different targets share one condition per harness. v2 runs are no longer accepted.
+- **Scripted bot reaches stage 2** (seed 1, wait 300: decision 7,059, tick 2.07M). It is the environment's reference that stage 2 is reachable.
+- **Prompt caching** for Anthropic models via OpenRouter. With today's prompts the cached prefix is below the provider minimum, so it saves little yet.
+
 ## v0.1.1: scoring fix and first Claude results
 
 - **Clip bonus rescaled.** It is now `min(200, floor(4 · log10(1 + totalClips)))`: 4 points per order of magnitude, reaching 200 only at 10^50 clips. The old curve (`40 · log10`) hit its cap at 100,000 clips, so every stage-1 run tied on score. Scores from v0.1.0 are not comparable; no runs had been submitted under it.
