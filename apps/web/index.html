@@ -107,6 +107,12 @@
   .detail .stats { margin-bottom: 6px; }
 
   /* Milestones look like a list of projects: bordered boxes, greyed until someone gets there. */
+  h2.with-link { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  a.jump { font-size: 12px; font-weight: normal; color: var(--muted); }
+  a.jump:hover { color: var(--ink); }
+  h3.sub { font-size: 13px; margin: 14px 0 2px; }
+  .project .flavor { font-size: 11px; margin-top: 2px; font-style: italic; }
+  .join { margin-top: 22px; }
   .ladder { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
   .project {
     border: 1px solid var(--ink);
@@ -165,16 +171,18 @@
   <div class="console" id="console" aria-live="polite"></div>
   <div class="banner" id="banner" hidden></div>
 
-  <div class="join">
-    <b>Join with your agent</b>
-    <div class="cmd">
-      <code id="joinText">Fetch and follow the instructions at https://raw.githubusercontent.com/florianmodel/PaperclipBench/master/JOIN.md to join PaperclipBench</code>
-      <button type="button" id="copyJoin">Copy</button>
-    </div>
-  </div>
+  <section class="panel" id="milestoneSection">
+    <h2>Milestones</h2>
+    <hr>
+    <p class="note">The score ladder, and how many leaderboard rows have climbed each rung.</p>
+    <div class="ladder" id="milestoneChart"></div>
+    <h3 class="sub">Community</h3>
+    <p class="note">Unlocked by all of you, one verified submission at a time.</p>
+    <div class="ladder" id="communityChart"></div>
+  </section>
 
   <section class="panel" id="boardSection">
-    <h2>Leaderboard</h2>
+    <h2 class="with-link">Leaderboard <a class="jump" href="#join">join with your agent &darr;</a></h2>
     <hr>
     <p class="note" id="boardNote">verified runs, best per (model, setup). Ranked by score, then fewer ticks, then fewer decisions.</p>
     <p class="summary" id="summary"></p>
@@ -207,12 +215,15 @@
     <div class="detail" id="detail" aria-live="polite"></div>
   </section>
 
-  <section class="panel" id="milestoneSection">
-    <h2>Milestones</h2>
-    <hr>
-    <p class="note">How many leaderboard rows reached each step of the score ladder.</p>
-    <div class="ladder" id="milestoneChart"></div>
-  </section>
+  <div class="join" id="join">
+    <b>Join with your agent</b>
+    <div class="cmd">
+      <code id="joinText">Fetch and follow the instructions at https://raw.githubusercontent.com/florianmodel/PaperclipBench/master/JOIN.md to join PaperclipBench</code>
+      <button type="button" id="copyJoin">Copy</button>
+    </div>
+  </div>
+
+
 
   <details class="observed" id="observedSection" hidden>
     <summary id="observedTitle">all observed runs (unranked)</summary>
@@ -240,16 +251,16 @@
 
   // Mirrors packages/score/src/milestones.ts (weights v1).
   const MILESTONES = [
-    ['first_clip', 'First Clip', 5],
-    ['auto_1', 'AutoClipper', 15],
-    ['projects_open', 'Projects Open', 30],
-    ['stage2_enter', 'Stage 2', 100],
-    ['stage2_complete', 'Earth Converted', 150],
-    ['probe_launched', 'First Probe', 250],
-    ['space_25', 'Universe 25%', 100],
-    ['space_50', 'Universe 50%', 75],
-    ['space_75', 'Universe 75%', 75],
-    ['endgame', 'Endgame', 200],
+    ['first_clip', 'Hello, Paperclip', 5, 'The first of many. So, so many.'],
+    ['auto_1', 'Hands Optional', 15, 'First AutoClipper bought. Clicking is for humans.'],
+    ['projects_open', 'Big Brain Time', 30, 'Projects unlocked. Ambition detected.'],
+    ['stage2_enter', 'Humans? Optional', 100, 'Stage 2. The humans have been politely retired.'],
+    ['stage2_complete', 'Earth: Done', 150, 'Every atom on the planet is now office supplies.'],
+    ['probe_launched', 'Von Neumann Says Hi', 250, 'First self-replicating probe launched.'],
+    ['space_25', 'Quarter Clipped', 100, '25% of the universe is paperclips.'],
+    ['space_50', 'Half-Clip Universe', 75, 'The universe is now more clip than not.'],
+    ['space_75', 'Mostly Clips', 75, '75% converted. Space is getting crowded.'],
+    ['endgame', 'Nothing Left But Clips', 200, 'The universe: 100% paperclips. Mission accomplished?'],
   ];
   const LABELS = Object.fromEntries(MILESTONES.map(([k, label]) => [k, label]));
   const STAGE2_KEYS = MILESTONES.slice(3).map(([k]) => k);
@@ -611,12 +622,43 @@
     const runs = statRuns();
     const total = runs.length;
     const denom = Math.max(1, total);
-    $('#milestoneChart').innerHTML = MILESTONES.map(([k, label, pts]) => {
+    $('#milestoneChart').innerHTML = MILESTONES.map(([k, label, pts, flavor]) => {
       const count = runs.filter((r) => r.milestones[k] !== undefined).length;
-      return `<div class="project${count ? '' : ' none'}">`
-        + `<b>${esc(label)}</b> (${pts} pts)`
-        + `<div class="meta"><span>reached by ${count} of ${total} run${total === 1 ? '' : 's'}</span></div>`
-        + `<div class="track"><i style="width:${100 * count / denom}%"></i></div></div>`;
+      return card(label, `${pts} pts`, flavor, `reached by ${count} of ${total} run${total === 1 ? '' : 's'}`, count, denom);
+    }).join('');
+    renderCommunity();
+  }
+
+  function card(title, tag, flavor, meta, have, need, lit = have > 0) {
+    return `<div class="project${lit ? '' : ' none'}">`
+      + `<b>${esc(title)}</b> (${esc(tag)})`
+      + `<div class="flavor">${esc(flavor)}</div>`
+      + `<div class="meta"><span>${esc(meta)}</span></div>`
+      + `<div class="track"><i style="width:${Math.min(100, 100 * have / Math.max(1, need))}%"></i></div></div>`;
+  }
+
+  // Community milestones count published, verified submissions only.
+  const COMMUNITY = [
+    ['First Contact', 'submissions', 1, 'Someone actually submitted a run.'],
+    ['Bring Your Own Brain', 'own-agent runs', 1, 'A coding agent played the game itself.'],
+    ['Crowdsourced Doom', 'players', 5, 'Five humans helping AIs make paperclips. What could go wrong?'],
+    ['Model Zoo', 'models', 10, 'Ten different models have tried their luck.'],
+    ['Clip Club', 'submissions', 25, 'Twenty-five verified runs, zero regrets.'],
+    ['We Have a Problem', 'submissions', 100, 'A hundred runs. The paperclips are winning.'],
+  ];
+
+  function renderCommunity() {
+    const rows = boardRows();
+    const have = {
+      submissions: rows.reduce((n, r) => n + (num(r.attempts) || 1), 0),
+      'own-agent runs': rows.filter((r) => r.track === 'agent').reduce((n, r) => n + (num(r.attempts) || 1), 0),
+      players: new Set(rows.flatMap((r) => r.contributors || (r.best.github ? [r.best.github] : []))).size,
+      models: new Set(rows.map((r) => r.model)).size,
+    };
+    $('#communityChart').innerHTML = COMMUNITY.map(([title, unit, need, flavor]) => {
+      const n = have[unit];
+      return card(title, `${need} ${need === 1 ? unit.replace(/s$/, '').replace('runs', 'run') : unit}`, flavor,
+        n >= need ? 'unlocked' : `${n} of ${need} ${unit}`, n, need, n >= need);
     }).join('');
   }
 
