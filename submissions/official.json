@@ -1,32 +1,32 @@
 {
   "configVersion": "v3",
   "conditions": {
-    "26a9260019f2ceea6b985626754bf06643ff45b35bfdefc2a9f96f1cdac129e4": {
+    "6cebb8c0cb336b9748dd346e5f74c74137eca67e76e204fc57389be4ce5c6bf2": {
       "track": "model",
       "harness": "narrated",
       "note": "checkpoints 400/1000/3000 decisions (7,500 ticks each), wait 100-10000"
     },
-    "fed7e87165409999b1a9f4ddb017993882afc70d6b2f0579d807968fd7626e1a": {
+    "4871c92eee63da9931c06d65e2ad11e2033e3707d8c66b7bb36b76f276e81299": {
       "track": "model",
       "harness": "json",
       "note": "checkpoints 400/1000/3000 decisions (7,500 ticks each), wait 100-10000"
     },
-    "159ecb0cba1e07d61554a647cd696835c478827246fbb1831170ca3aac87ac42": {
+    "573e230074d5b68e97a067aabc1bc59f4e1aad4c4596673ace23454520d951f5": {
       "track": "model",
       "harness": "tools",
       "note": "checkpoints 400/1000/3000 decisions (7,500 ticks each), wait 100-10000"
     },
-    "d3721db65ae680d77775be429af8389cf8a8a33f90191f7fa0c49cf3b56048cd": {
+    "b7b71a8561d6551be89573e8357908c00061c140fe93d6587adc7440c78a1d37": {
       "track": "agent",
       "harness": "narrated",
       "note": "checkpoints 400/1000/3000 decisions (7,500 ticks each), wait 100-10000"
     },
-    "b8ee6fc9ba31de4ebd6593f724c330f709c63b4714770c8070b16854f6c4c84a": {
+    "9b27a459af63d0696a7dc7d45e71b76b652ce252fab9cae8f5386adad2ff507c": {
       "track": "agent",
       "harness": "json",
       "note": "checkpoints 400/1000/3000 decisions (7,500 ticks each), wait 100-10000"
     },
-    "e0104973635a4ea1d62a63c5dc381532643ef680484a669ddff49d7c623ee7ff": {
+    "1e9da4477148205af972933600a26b3fed19b5638782000bbf2772ebe5c55f35": {
       "track": "agent",
       "harness": "tools",
       "note": "checkpoints 400/1000/3000 decisions (7,500 ticks each), wait 100-10000"
