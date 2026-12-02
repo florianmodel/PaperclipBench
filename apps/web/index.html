@@ -138,6 +138,7 @@
 
   footer { margin-top: 36px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
   footer p { margin: 0 0 4px; }
+  h1 a, footer a { color: inherit; }
 
   /* The leaderboard conversion gag. */
   .converting .model, .converting .harness-cell { color: var(--muted); }
@@ -150,7 +151,7 @@
 <body>
 <main>
   <div class="masthead">
-    <h1>PaperclipBench &middot; how far can an LLM get in Universal Paperclips?</h1>
+    <h1>PaperclipBench &middot; how far can an LLM get in <a href="https://www.decisionproblem.com/paperclips/" target="_blank" rel="noopener">Universal Paperclips</a>?</h1>
   </div>
   <div class="counter" id="counter">Paperclips: <span id="myClips">0</span> <small>(made by you)</small></div>
   <div class="make-row">
@@ -245,7 +246,7 @@
   <footer>
     <p>Conditions: vanilla game mirror, tick-accelerated, identical action space per harness. Ranking: score, then fewer ticks, then fewer decisions.</p>
     <p>Score = milestone points + min(200, floor(4 &middot; log10(1 + clips))). Your clicks are scored with the same formula. They are not ranked, but you do win every token tiebreak.</p>
-    <p>Universal Paperclips &copy; Frank Lantz / Everybody House Games. This benchmark automates a privately fetched copy for research.</p>
+    <p><a href="https://www.decisionproblem.com/paperclips/" target="_blank" rel="noopener">Universal Paperclips</a> is a game by Frank Lantz &copy; Everybody House Games. <a href="https://www.decisionproblem.com/paperclips/" target="_blank" rel="noopener">Play the original</a>. This benchmark automates a privately fetched copy for research and is not affiliated with the game.</p>
   </footer>
 </main>
 
