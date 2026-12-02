@@ -55,4 +55,30 @@ describe("validateAction", () => {
     expect(validateAction(null, snapFixture)).toMatchObject({ ok: false, reason: "invalid_action" });
     expect(validateAction({ type: "make_clips", n: 0 }, snapFixture)).toMatchObject({ ok: false, reason: "invalid_action" });
   });
+  describe("batch build quantities", () => {
+    const withActions = (quantities?: number[]) => ({
+      ...snapFixture,
+      actions: [{ id: "make_harvester", label: "Harvester", enabled: true, ...(quantities && { quantities }) }],
+    });
+    it("defaults to n=1, matching existing logs", () => {
+      expect(validateAction({ type: "make_harvester" }, withActions([1, 10]))).toEqual({ ok: true, detail: "make_harvester" });
+      expect(validateAction({ type: "make_harvester", n: 1 }, withActions([1, 10]))).toEqual({ ok: true, detail: "make_harvester" });
+      // snapshots from before `quantities` existed still allow x1
+      expect(validateAction({ type: "make_harvester" }, withActions())).toEqual({ ok: true, detail: "make_harvester" });
+    });
+    it("accepts a clickable n", () => {
+      expect(validateAction({ type: "make_harvester", n: 100 }, withActions([1, 10, 100]))).toEqual({ ok: true, detail: "make_harvester:100" });
+    });
+    it("rejects an n whose button is not clickable with not_enabled", () => {
+      expect(validateAction({ type: "make_harvester", n: 1000 }, withActions([1, 10, 100]))).toMatchObject({ ok: false, reason: "not_enabled" });
+      expect(validateAction({ type: "make_harvester", n: 10 }, withActions())).toMatchObject({ ok: false, reason: "not_enabled" });
+    });
+    it("rejects an n that is not a game button as invalid_action", () => {
+      expect(validateAction({ type: "make_harvester", n: 5 }, withActions([1, 10]))).toMatchObject({ ok: false, reason: "invalid_action" });
+      expect(validateAction({ type: "make_farm", n: 1000 }, snapFixture)).toMatchObject({ ok: false, reason: "invalid_action" });
+    });
+    it("still rejects when the action itself is absent", () => {
+      expect(validateAction({ type: "make_harvester" }, snapFixture)).toMatchObject({ ok: false, reason: "not_enabled" });
+    });
+  });
 });

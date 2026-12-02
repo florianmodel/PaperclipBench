@@ -1,8 +1,8 @@
-import { ActionSchema, stageOf, type Action, type Snapshot } from "@pb/env";
-import { budgetLine, compactSnapshot, fmt, lastActionText, splitWait, waitRules } from "./shared.js";
+import { ActionSchema, isBatchAction, stageOf, type Action, type Snapshot } from "@pb/env";
+import { BATCH_RULES, batchQuantities, budgetLine, compactSnapshot, fmt, lastActionText, splitWait, waitRules } from "./shared.js";
 import type { Budget, Harness, LastAction, ParseResult } from "./types.js";
 
-export const SYSTEM_PROMPT = `You are playing "Universal Paperclips", an incremental optimization game. Goal: maximize total paperclips; progress through manufacturing, then global matter conversion, then universal von Neumann probe expansion. Each turn you receive the current situation and a list of available actions. Reply with ONE action as a JSON object like {"type":"make_clips","n":10}, {"type":"buy_project","id":"projectButton7"}, or {"type":"raise_probe_stat","stat":"speed"}. Action types you may use are exactly those listed. Prefer buying affordable projects; keep wire stocked; expand aggressively. ${waitRules('Optionally add a "wait" number (game ticks) to the same JSON object, e.g. {"type":"buy_wire","wait":2000}.')}`;
+export const SYSTEM_PROMPT = `You are playing "Universal Paperclips", an incremental optimization game. Goal: maximize total paperclips; progress through manufacturing, then global matter conversion, then universal von Neumann probe expansion. Each turn you receive the current situation and a list of available actions. Reply with ONE action as a JSON object like {"type":"make_clips","n":10}, {"type":"buy_project","id":"projectButton7"}, or {"type":"raise_probe_stat","stat":"speed"}. Action types you may use are exactly those listed. ${BATCH_RULES} Prefer buying affordable projects; keep wire stocked; expand aggressively. ${waitRules('Optionally add a "wait" number (game ticks) to the same JSON object, e.g. {"type":"buy_wire","wait":2000}.')}`;
 
 const NEGATIONS = new Set(["not", "dont", "don't", "never", "avoid", "no", "without", "cannot", "can't", "shouldn't", "wont", "won't"]);
 
@@ -40,6 +40,7 @@ export class NarratedHarness implements Harness {
       // Pre-split compound ids so the listed type is directly parseable.
       const m = a.id.match(probeSplit);
       if (m) lines.push(`  - ${m[1]}_probe_stat stat=${m[2]} — ${a.label}`);
+      else if (isBatchAction(a.id)) lines.push(`  - ${a.id} n=${batchQuantities(a).join("|")} — ${a.label}`);
       else lines.push(`  - ${a.id} — ${a.label}`);
     }
     if (s.strategyPicker >= 0) {

@@ -1,5 +1,5 @@
-import { ActionSchema, DEFAULT_ENV, PROBE_STATS, stageOf, type Snapshot } from "@pb/env";
-import { budgetLine, compactSnapshot, fmt, lastActionText, waitRules } from "./shared.js";
+import { ActionSchema, BATCH_QUANTITIES, DEFAULT_ENV, PROBE_STATS, isBatchAction, stageOf, type Snapshot } from "@pb/env";
+import { BATCH_RULES, batchQuantities, budgetLine, compactSnapshot, fmt, lastActionText, waitRules } from "./shared.js";
 import type { Budget, Harness, LastAction, ParseResult } from "./types.js";
 
 const WAIT_PARAM = {
@@ -17,7 +17,7 @@ function fnSpec(name: string, description: string, parameters: Record<string, un
 export class ToolsHarness implements Harness {
   id = "tools" as const;
   systemPrompt(): string {
-    return `You maximize paperclip production in Universal Paperclips by calling exactly one action tool per turn. Prefer affordable projects; keep wire stocked; expand aggressively once probes unlock. ${waitRules('Every tool takes an optional integer "wait" argument (game ticks).')}`;
+    return `You maximize paperclip production in Universal Paperclips by calling exactly one action tool per turn. Prefer affordable projects; keep wire stocked; ${BATCH_RULES.replace(/ e\.g\. .*$/, "")} expand aggressively once probes unlock. ${waitRules('Every tool takes an optional integer "wait" argument (game ticks).')}`;
   }
   render(s: Snapshot, last?: LastAction | null, budget?: Budget): string {
     const stage = stageOf(s);
@@ -58,6 +58,14 @@ export class ToolsHarness implements Harness {
       // names and already covered by the dedicated raise/lower_probe_* tools.
       if (/^(raise|lower)_probe_stat:/.test(a.id)) continue;
       seen.add(a.id);
+      const bid: string = a.id;
+      if (isBatchAction(bid)) {
+        specs.push(fnSpec(a.id, `${a.label}. Optional n: how many to build at once (default 1; only the listed values are clickable now).`, {
+          type: "object",
+          properties: { n: { type: "integer", enum: batchQuantities(a).filter((q) => (BATCH_QUANTITIES[bid] as readonly number[]).includes(q)), description: "Quantity to build (default 1)" } },
+        }));
+        continue;
+      }
       specs.push(fnSpec(a.id, a.label, { type: "object", properties: {} }));
     }
     if (s.strategyPicker >= 0) {

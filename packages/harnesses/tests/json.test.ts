@@ -42,6 +42,18 @@ describe("json harness render", () => {
   });
 });
 
+describe("json harness batch quantities", () => {
+  it("shows clickable quantities and parses n", () => {
+    const batch = { ...snap, actions: [{ id: "make_wire_drone", label: "Wire Drone", enabled: true, quantities: [1, 10] }] };
+    const obs = JSON.parse(h.render(batch));
+    expect(obs.actions).toContainEqual({ id: "make_wire_drone", quantities: [1, 10], label: "Wire Drone" });
+    expect(h.systemPrompt()).toContain('{"type":"make_harvester","n":100}');
+    const r = h.parse('{"type":"make_wire_drone","n":1000}');
+    expect(r.ok && r.action).toEqual({ type: "make_wire_drone", n: 1000 });
+    expect(h.parse('{"type":"make_wire_drone","n":7}').ok).toBe(false);
+  });
+});
+
 describe("json harness parse", () => {
   it("parses strict make_clips action", () => {
     const r = h.parse('{"type":"make_clips","n":3}');

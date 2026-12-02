@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import vm from "node:vm";
-import { SnapshotSchema, ActionSchema, stageOf, type Snapshot } from "../src/schema.js";
-import { ACTION_TO_DOM, PROBE_STAT_BUTTONS, SAVE_KEYS, domToActionId } from "../src/internals.js";
+import { SnapshotSchema, ActionSchema, hashSnapshot, stageOf, type Snapshot } from "../src/schema.js";
+import { ACTION_TO_DOM, BATCH_QUANTITIES, batchQuantityOf, batchSelector, isBatchAction, PROBE_STAT_BUTTONS, SAVE_KEYS, domToActionId } from "../src/internals.js";
 import { buildSeededRandomPatch, createSeededRandom } from "../src/random.js";
 import { snapFixture } from "./snapfixture.js";
 
@@ -100,5 +100,43 @@ describe("internals mapping", () => {
     expect(domToActionId("cheatMoney(9999)")).toBe("");
     expect(domToActionId("reset()")).toBe("");
     expect(domToActionId("")).toBe("");
+  });
+});
+
+describe("batch build quantities", () => {
+  it("accepts exactly the game's buttons and defaults to none (x1)", () => {
+    for (const [type, qs] of Object.entries(BATCH_QUANTITIES)) {
+      expect(ActionSchema.safeParse({ type }).success).toBe(true);
+      for (const n of qs) expect(ActionSchema.safeParse({ type, n }).success, `${type} ${n}`).toBe(true);
+    }
+    expect(ActionSchema.safeParse({ type: "make_farm", n: 1000 }).success).toBe(false);
+    expect(ActionSchema.safeParse({ type: "make_battery", n: 1000 }).success).toBe(false);
+    for (const bad of [0, 2, 5, 50, 10000, -10, 1.5, "10"]) {
+      expect(ActionSchema.safeParse({ type: "make_harvester", n: bad }).success, String(bad)).toBe(false);
+    }
+  });
+  it("leaves make_factory without a quantity", () => {
+    expect(isBatchAction("make_factory")).toBe(false);
+    const r = ActionSchema.safeParse({ type: "make_factory", n: 10 });
+    expect(r.success).toBe(true);
+    if (r.success) expect("n" in r.data).toBe(false);
+  });
+  it("builds the exact selector for each n", () => {
+    expect(batchSelector("make_harvester", 100)).toBe('button[onclick="makeHarvester(100)"]');
+    expect(batchSelector("make_wire_drone", 1000)).toBe('button[onclick="makeWireDrone(1000)"]');
+    expect(batchSelector("make_farm", 10)).toBe('button[onclick="makeFarm(10)"]');
+    expect(batchSelector("make_battery", 1)).toBe('button[onclick="makeBattery(1)"]');
+    expect(batchSelector("make_harvester", 1)).not.toContain("^=");
+  });
+  it("reads the quantity back from an onclick attribute", () => {
+    expect(batchQuantityOf("makeHarvester(100)")).toBe(100);
+    expect(batchQuantityOf("makeFarm(1)")).toBe(1);
+    expect(batchQuantityOf("clipClick(1)x")).toBeUndefined();
+    expect(domToActionId("makeBattery(10)")).toBe("make_battery");
+  });
+  it("hashSnapshot ignores action quantities so earlier logs still replay", () => {
+    const base = { ...snap, actions: [{ id: "make_harvester", label: "Harvester", enabled: true }] };
+    const withQ = { ...snap, actions: [{ id: "make_harvester", label: "Harvester", enabled: true, quantities: [1, 10] }] };
+    expect(hashSnapshot(withQ)).toBe(hashSnapshot(base));
   });
 });

@@ -21,8 +21,17 @@ export function lastActionText(last: LastAction): string {
   return `Last action: ${JSON.stringify(last.action)} -> ${last.result}${detail}`;
 }
 
+/** Prompt wording for the batch build actions; the quantities are the game's own buttons. */
+export const BATCH_RULES =
+  'make_harvester and make_wire_drone take an optional "n" of 1, 10, 100 or 1000; make_farm and make_battery an optional "n" of 1, 10 or 100 (default 1). A quantity works only when its button is available now (see the listed n values). Build in bulk with one action, e.g. {"type":"make_harvester","n":100}.';
+
+/** Batch quantities currently clickable for an action entry (x1 when the snapshot predates `quantities`). */
+export function batchQuantities(a: { quantities?: number[] }): number[] {
+  return a.quantities && a.quantities.length > 0 ? a.quantities : [1];
+}
+
 /** Bump when any harness render template changes shape. */
-export const TEMPLATE_REV = "3";
+export const TEMPLATE_REV = "4";
 
 /** Hash of the harness's prompt/template text; part of the run condition. */
 export function promptFingerprint(h: Harness): string {

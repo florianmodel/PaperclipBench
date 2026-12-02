@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { SnapshotSchema, type Snapshot, type AvailableAction } from "./schema.js";
-import { domToActionId } from "./internals.js";
+import { batchQuantityOf, domToActionId, isBatchAction } from "./internals.js";
 
 export interface RawDomAction { onclick: string; label: string; }
 
@@ -127,12 +127,22 @@ export async function extractSnapshot(page: Page): Promise<Snapshot> {
   extracted.projects.sort((a, b) => a.id.localeCompare(b.id));
   const domActions = await scanDomActions(page);
   const actions: AvailableAction[] = [];
-  const seen = new Set<string>();
+  const byId = new Map<string, AvailableAction>();
   for (const d of domActions) {
     const id = domToActionId(d.onclick);
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    actions.push({ id, label: d.label, enabled: true });
+    if (!id) continue;
+    const q = isBatchAction(id) ? batchQuantityOf(d.onclick) : undefined;
+    const prev = byId.get(id);
+    if (!prev) {
+      const a: AvailableAction = { id, label: d.label, enabled: true };
+      if (q !== undefined) a.quantities = [q];
+      byId.set(id, a);
+      actions.push(a);
+    } else if (q !== undefined) {
+      // One entry per action id; the visible batch buttons become data.
+      prev.quantities = [...(prev.quantities ?? []), q].sort((x, y) => x - y);
+      if (q === 1) prev.label = d.label;
+    }
   }
   return SnapshotSchema.parse({ ...extracted, actions });
 }

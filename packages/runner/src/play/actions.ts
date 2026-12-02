@@ -1,4 +1,4 @@
-import { ActionSchema, DEFAULT_ENV, type Action, type Snapshot } from "@pb/env";
+import { ActionSchema, DEFAULT_ENV, isBatchAction, type Action, type Snapshot } from "@pb/env";
 
 export const ACTION_TYPES: string[] = ActionSchema.options.map((o) => o.shape.type.value);
 
@@ -67,6 +67,9 @@ export function legalActions(snap: Snapshot): LegalAction[] {
     if (!a.enabled) continue;
     if (a.id === "make_clips") {
       out.push({ json: JSON.stringify({ type: "make_clips", n: defaultClipsN(snap) }), note: "n = clicks, at most your wire" });
+    } else if (isBatchAction(a.id)) {
+      const qs = a.quantities && a.quantities.length > 0 ? a.quantities : [1];
+      for (const n of qs) out.push({ json: JSON.stringify({ type: a.id, n }), ...(n === qs[0] && { note: `n = how many to build; available now: ${qs.join(", ")}` }) });
     } else if (a.id.includes(":")) {
       const [type, stat] = a.id.split(":");
       out.push({ json: JSON.stringify({ type, stat }) });

@@ -7,7 +7,7 @@ import { snapFixture } from "./fixture.js";
 // render-template change must be paired with a TEMPLATE_REV bump or runs with
 // different observations would share a condition cohort. This test pins the
 // rendered output; when it fails, bump TEMPLATE_REV and update both values.
-const PINNED = { rev: TEMPLATE_REV, renders: "dac557088eac9d86" };
+const PINNED = { rev: TEMPLATE_REV, renders: "3b6ed0edcbb1fa85" };
 
 describe("TEMPLATE_REV guard", () => {
   it("render output is unchanged for the current TEMPLATE_REV", () => {
