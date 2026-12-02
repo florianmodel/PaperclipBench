@@ -8,7 +8,13 @@ export type RunEvent =
       t: "llm_resp";
       seq: number;
       attempt: number;
-      usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+      usage: {
+        prompt_tokens: number;
+        completion_tokens: number;
+        total_tokens: number;
+        cached_tokens?: number;
+        cache_write_tokens?: number;
+      };
       content: string;
       toolCalls: unknown[] | null;
     }
