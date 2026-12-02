@@ -332,12 +332,13 @@
   function renderSummary() {
     const runs = statRuns();
     const el = $('#summary');
-    if (!runs.length) { el.textContent = 'No ranked runs yet.'; return; }
+    if (!runs.length) { el.innerHTML = `No ranked runs yet &middot; <span id="youClips">${clicks.toLocaleString('en-US')}</span> clips made by you`; return; }
     const top = runs[0];
     const stage2 = runs.filter((r) => Object.keys(r.milestones).some((k) => STAGE2_KEYS.includes(k))).length;
     const clips = runs.reduce((s, r) => s + r.clips, 0);
     el.innerHTML = `<b>${runs.length}</b> ranked &middot; top score <b>${top.score}</b> (${esc(short(top.model))})`
-      + ` &middot; <b>${stage2}</b> reached stage 2 &middot; <b>${fmt(clips)}</b> clips made by models`;
+      + ` &middot; <b>${stage2}</b> reached stage 2 &middot; <b>${fmt(clips)}</b> clips made by models`
+      + ` &middot; <b id="youClips">${clicks.toLocaleString('en-US')}</b> by you`;
   }
 
   function renderAll() {
@@ -416,6 +417,7 @@
 
   function renderCounter() {
     $('#myClips').textContent = clicks.toLocaleString('en-US');
+    $('#youClips').textContent = clicks.toLocaleString('en-US');
     $('#convert').hidden = clicks < 100;
     $('#resetClips').hidden = clicks === 0;
   }
