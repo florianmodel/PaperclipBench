@@ -56,6 +56,20 @@ export function toWireMessages(model: string, messages: ChatMessage[]): unknown[
 }
 
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503]);
+/** Statuses where the provider refuses to serve this key at all (bad key, no credit, key limit). */
+const REFUSED_STATUSES = new Set([401, 402, 403]);
+
+/**
+ * The provider refused the request for account reasons (invalid key, no credit,
+ * key spending limit). The runner treats this like running out of budget: the
+ * run ends cleanly and still counts, instead of crashing.
+ */
+export class ProviderRefusedError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = "ProviderRefusedError";
+  }
+}
 // Free-tier gateways (Zen -free slugs) rate-limit aggressively; give 429s
 // more attempts and a longer capped backoff than transient 5xx errors.
 const attemptLimit = (status: number): number => (status === 429 ? 6 : 3);
@@ -144,6 +158,9 @@ export class OpenRouterClient {
         };
       }
       const txt = await res.text().catch(() => "");
+      if (REFUSED_STATUSES.has(res.status)) {
+        throw new ProviderRefusedError(res.status, `openrouter refused the request (${res.status}): ${txt.slice(0, 200)}`);
+      }
       if (!RETRYABLE_STATUSES.has(res.status) || attempt >= attemptLimit(res.status)) {
         throw new Error(`openrouter request failed (${res.status}): ${txt.slice(0, 200)}`);
       }

@@ -193,3 +193,18 @@ it("loadOfficial validates", () => {
   writeFileSync(f, JSON.stringify({ configVersion: "v2", conditions: { a: { track: "x" } }, seeds: [1] }));
   expect(() => loadOfficial(f)).toThrow();
 });
+
+describe("provider refusal", () => {
+  it("accepts an unanswered llm_req only when a matching provider_refused follows it", () => {
+    const { events, summary } = makeLog();
+    const at = events.findIndex((e) => e.t === "run_end");
+    const seq = Math.max(...events.filter((e) => e.t === "llm_req").map((e) => e.seq as number));
+    const dangling = { t: "llm_req", seq, attempt: 9, model: "m", reqHash: "x" };
+    const withReq = clone(events); withReq.splice(at, 0, dangling);
+    expect(checkIntegrity(withReq, summary, "model").some((m) => m.includes("has no llm_resp"))).toBe(true);
+    const refused = clone(withReq); refused.splice(at + 1, 0, { t: "provider_refused", seq, attempt: 9, status: 403, message: "Key limit exceeded" });
+    expect(checkIntegrity(refused, summary, "model").some((m) => m.includes("llm_req") || m.includes("provider_refused"))).toBe(false);
+    const stray = clone(events); stray.splice(at, 0, { t: "provider_refused", seq: 1, attempt: 7, status: 403, message: "x" });
+    expect(checkIntegrity(stray, summary, "model").some((m) => m.includes("provider_refused"))).toBe(true);
+  });
+});

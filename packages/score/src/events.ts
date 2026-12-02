@@ -43,6 +43,8 @@ export type RunEvent =
   | { t: "checkpoint"; n: number; seq: number; clockMs: number; totalClips: number; snapHash: string }
   | { t: "error"; message: string }
   | { t: "budget_exhausted"; usage: Record<string, number> }
+  /** The provider refused llm_req {seq, attempt} for account reasons; that request has no llm_resp. */
+  | { t: "provider_refused"; seq: number; attempt: number; status: number; message: string }
   | { t: "stuck"; ticks: number }
   | { t: "run_end"; reason: EndReason; ticks: number; clockMs: number; finalSnapHash: string; timerErrors?: number; totals: RunEndTotals };
 

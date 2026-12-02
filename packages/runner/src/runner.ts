@@ -12,6 +12,7 @@ import { ConversationBuffer, getHarness, promptFingerprint, type Harness, type L
 import {
   CapsAccountant,
   OpenRouterClient,
+  ProviderRefusedError,
   resolveModelRoute,
   type ChatMessage,
   type CompleteResult,
@@ -291,13 +292,24 @@ export async function runEntry(
           // Make the in-flight request durable before handing control to
           // the provider. Recovery can then charge an interrupted call.
           await log.flush();
-          const res = await llm.client.complete({
-            model: llm.model.slug,
-            messages,
-            tools: harness.tools?.(snap),
-            temperature: TEMPERATURE,
-            maxTokens: MAX_TOKENS,
-          });
+          let res: Awaited<ReturnType<OpenRouterClient["complete"]>>;
+          try {
+            res = await llm.client.complete({
+              model: llm.model.slug,
+              messages,
+              tools: harness.tools?.(snap),
+              temperature: TEMPERATURE,
+              maxTokens: MAX_TOKENS,
+            });
+          } catch (e) {
+            if (!(e instanceof ProviderRefusedError)) throw e;
+            // Out of credit or over the key's limit: the run ends as if its
+            // spending cap were reached, so it can still be submitted.
+            log.append({ t: "provider_refused", seq, attempt, status: e.status, message: e.message.slice(0, 300) });
+            log.append({ t: "budget_exhausted", usage: { ...caps.used } });
+            endReason = "budget_exhausted";
+            break;
+          }
           log.append({
             t: "llm_resp",
             seq,
@@ -332,7 +344,12 @@ export async function runEntry(
           }
           parseError = parsed.error;
         }
-        if (endReason) break;
+        if (endReason) {
+          // This decision's obs is already logged and every obs needs exactly
+          // one action, so close it with the documented fallback noop.
+          await session.act({ type: "noop" }, { source: "fallback_noop", fromAttempt: null });
+          break;
+        }
         buffer.push(ob.rendered, reply, chosenTool);
       }
 

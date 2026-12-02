@@ -200,7 +200,9 @@ function checkModelTrack(events: Ev[], act: Map<number, Ev>, cond: RunCondition 
     if (respKeys.has(key(r))) errors.push(`llm: duplicate llm_resp for seq ${r.seq} attempt ${r.attempt}`);
     respKeys.set(key(r), r);
   }
-  for (const k of reqKeys.keys()) if (!respKeys.has(k)) errors.push(`llm: llm_req ${k} has no llm_resp`);
+  const refused = new Set(events.filter((e) => e.t === "provider_refused").map(key));
+  for (const k of reqKeys.keys()) if (!respKeys.has(k) && !refused.has(k)) errors.push(`llm: llm_req ${k} has no llm_resp`);
+  for (const k of refused) if (!reqKeys.has(k) || respKeys.has(k)) errors.push(`llm: provider_refused ${k} must follow an unanswered llm_req`);
   for (const k of respKeys.keys()) if (!reqKeys.has(k)) errors.push(`llm: llm_resp ${k} has no llm_req`);
   for (const [k, n] of reqKeys) if (n > 1) errors.push(`llm: duplicate llm_req ${k}`);
 

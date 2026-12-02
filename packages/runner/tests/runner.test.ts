@@ -166,6 +166,29 @@ describe("runner model-time and recovery contracts", () => {
     expect(f.e.execute).toHaveBeenCalledTimes(1);
   });
 
+  it("a provider refusal (key limit, no credit) ends the run as budget_exhausted, not crashed", async () => {
+    const { ProviderRefusedError } = await import("@pb/agents");
+    const { checkIntegrity, checkSummary } = await import("@pb/verify");
+    const f = fakeEnv();
+    mocks.create.mockResolvedValue(f.e);
+    mocks.complete
+      .mockResolvedValueOnce({ content: '{"type":"noop"}', usage: { prompt_tokens: 1, completion_tokens: 1 } })
+      .mockRejectedValueOnce(new ProviderRefusedError(403, "Key limit exceeded"));
+    const root = mkdtempSync(path.join(tmpdir(), "paperclip-runner-"));
+    const result = await runEntry(entry, { ...cfg, maxDecisions: 3 }, root, { agent: "llm", apiKey: "test" });
+    expect(result.status).toBe("budget_exhausted");
+    expect(mocks.complete).toHaveBeenCalledTimes(2);
+    const events = (await readFile(path.join(root, "runs", result.runId, `${result.runId}.jsonl`), "utf8"))
+      .trim().split("\n").map((l) => JSON.parse(l));
+    expect(events.find((e) => e.t === "provider_refused")).toMatchObject({ seq: 2, attempt: 0, status: 403 });
+    // The refused decision is closed with the fallback noop, so the log stays well-formed.
+    expect(events.filter((e) => e.t === "action").map((e) => e.source)).toEqual(["llm", "fallback_noop"]);
+    const summary = JSON.parse(await readFile(path.join(root, "runs", result.runId, "summary.json"), "utf8"));
+    // This test's config uses a non-checkpoint target and zero waits; ignore those, check the log shape.
+    expect(checkIntegrity(events, summary, "model").filter((m) => !/is not a checkpoint|waitTicks/.test(m))).toEqual([]);
+    expect(checkSummary(events.map((e) => JSON.stringify(e)), summary).errors).toEqual([]);
+  });
+
   it("default caps leave room for repairs so a clean run ends completed_max", async () => {
     const f = fakeEnv();
     mocks.create.mockResolvedValue(f.e);
