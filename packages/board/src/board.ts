@@ -33,20 +33,29 @@ export interface BoardRow {
   modelSelfReported: boolean;
   /** harness id for model runs, `agent:<label>` for agent runs */
   setup: string;
-  best: BoardBest;
-  attempts: number;
+  /** Best run per checkpoint, keyed by decision budget ("400", "1000", ...). */
+  bests: Record<string, BoardBest>;
+  /** Runs that reached each checkpoint. */
+  attempts: Record<string, number>;
   contributors: string[];
 }
 
 export interface Board {
   generatedAt: string;
   configVersion: string;
+  checkpoints: number[];
   rows: BoardRow[];
 }
 
+export const CHECKPOINTS = [400, 1000, 3000];
+const BASE = "400";
+
 export interface SubmissionEntry {
   track: Track;
+  /** The run's values at the "400" checkpoint (used for the row key and identity). */
   best: BoardBest;
+  /** Per-checkpoint values of this run; absent means only "400" (= `best`). */
+  checkpoints?: Record<string, BoardBest>;
 }
 
 function num(v: unknown): number {
@@ -71,30 +80,42 @@ export function compareBest(a: BoardBest, b: BoardBest): number {
 }
 
 export function buildBoardFromEntries(entries: SubmissionEntry[], configVersion = "v2", now = new Date()): Board {
-  const groups = new Map<string, { track: Track; list: BoardBest[] }>();
+  const groups = new Map<string, { track: Track; first: BoardBest; byCp: Map<string, BoardBest[]>; github: Set<string> }>();
   for (const e of entries) {
     const key = boardKey(e.track, e.best);
-    const g = groups.get(key) ?? { track: e.track, list: [] };
-    g.list.push(e.best);
+    const g = groups.get(key) ?? { track: e.track, first: e.best, byCp: new Map(), github: new Set() };
+    g.github.add(e.best.github);
+    for (const [cp, b] of Object.entries(e.checkpoints ?? { [BASE]: e.best })) {
+      const l = g.byCp.get(cp) ?? [];
+      l.push(b);
+      g.byCp.set(cp, l);
+    }
     groups.set(key, g);
   }
   const rows: BoardRow[] = [];
-  for (const [key, { track, list }] of groups) {
-    const sorted = list.slice().sort(compareBest);
-    const best = sorted[0]!;
+  for (const [key, { track, first, byCp, github }] of groups) {
+    const bests: Record<string, BoardBest> = {};
+    const attempts: Record<string, number> = {};
+    for (const cp of [...byCp.keys()].sort((x, y) => Number(x) - Number(y))) {
+      const list = byCp.get(cp)!;
+      bests[cp] = list.slice().sort(compareBest)[0]!;
+      attempts[cp] = list.length;
+    }
+    const top = bests[BASE] ?? Object.values(bests)[0]!;
     rows.push({
       key,
       track,
-      model: best.model,
+      model: top.model,
       modelSelfReported: track === "agent",
-      setup: setupOf(track, best),
-      best,
-      attempts: list.length,
-      contributors: [...new Set(list.map((x) => x.github))].sort(),
+      setup: setupOf(track, first),
+      bests,
+      attempts,
+      contributors: [...github].sort(),
     });
   }
-  rows.sort((a, b) => compareBest(a.best, b.best) || a.key.localeCompare(b.key));
-  return { generatedAt: now.toISOString(), configVersion, rows };
+  const rank = (r: BoardRow) => r.bests[BASE] ?? Object.values(r.bests)[0]!;
+  rows.sort((a, b) => compareBest(rank(a), rank(b)) || a.key.localeCompare(b.key));
+  return { generatedAt: now.toISOString(), configVersion, checkpoints: CHECKPOINTS, rows };
 }
 
 function countActions(gz: Buffer): number {
@@ -135,24 +156,38 @@ export async function readSubmission(dir: string, track: Track): Promise<Submiss
   }
   const rawModel = str(sub.model) || str(summary.model);
   const model = track === "agent" && (!rawModel || rawModel === "external") ? "unknown" : rawModel;
-  const best: BoardBest = {
+  const base = {
     runId,
     github,
     model,
     harness: str(sub.harness) || str(summary.harness),
     ...(str(sub.agentLabel) ? { agentLabel: str(sub.agentLabel) } : {}),
     seed: num(sub.seed ?? summary.seed),
-    score: num(summary.primaryScore),
-    milestones: (typeof summary.milestones === "object" && summary.milestones ? summary.milestones : {}) as Record<string, number>,
-    totalClips: num(summary.totalClips),
-    ticks: num(summary.ticksUsed),
-    decisions,
     tokens: track === "agent" ? null : num(tokens.prompt) + num(tokens.completion),
     usd: num(summary.usdEstimate),
     submittedAt: str(sub.submittedAt),
-    verified: true,
+    verified: true as const,
   };
-  return { track, best };
+  const point = (cp: Record<string, unknown>, fallbackDecisions: number): BoardBest => ({
+    ...base,
+    score: num(cp.score ?? cp.primaryScore),
+    milestones: (typeof cp.milestones === "object" && cp.milestones ? cp.milestones : {}) as Record<string, number>,
+    totalClips: num(cp.totalClips),
+    ticks: num(cp.ticks ?? cp.ticksUsed),
+    decisions: num(cp.decisions) || fallbackDecisions,
+  });
+  // v3 summaries carry checkpoints; v2 ones count as having only "400".
+  const raw = summary.checkpoints;
+  const checkpoints: Record<string, BoardBest> = {};
+  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw)) {
+      if (!/^[1-9]\d*$/.test(k) || typeof v !== "object" || v === null) continue;
+      checkpoints[k] = point(v as Record<string, unknown>, Number(k));
+    }
+  }
+  if (!checkpoints[BASE]) checkpoints[BASE] = point(summary, decisions);
+  const best = checkpoints[BASE]!;
+  return { track, best, checkpoints };
 }
 
 export interface BuildOptions {

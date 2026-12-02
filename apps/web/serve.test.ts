@@ -145,7 +145,7 @@ describe("/board.json", () => {
     expect(status).toBe(200);
     expect(body.rows).toHaveLength(1);
     expect(body.rows[0]).toMatchObject({ key: "m | narrated", track: "model", setup: "narrated" });
-    expect(body.rows[0].best).toMatchObject({ github: "alice", score: 42, tokens: 3 });
+    expect(body.rows[0].bests["400"]).toMatchObject({ github: "alice", score: 42, tokens: 3 });
   });
 
   it("returns an empty board when there are no submissions", async () => {

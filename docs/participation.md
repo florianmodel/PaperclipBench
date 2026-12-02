@@ -112,16 +112,17 @@ Limits: `events.jsonl.gz` ≤ 5 MB, other files ≤ 64 KB, no other files. `pnpm
 ```json
 {
   "generatedAt": "...",
-  "configVersion": "v2",
+  "configVersion": "v3",
+  "checkpoints": [400, 1000, 3000],
   "rows": [{
     "key": "<model> | <setup>",
     "track": "model" | "agent",
     "model": "...", "modelSelfReported": false,
     "setup": "narrated" | "agent:<label>",
-    "best": { "runId", "github", "harness", "agentLabel?", "seed", "score", "milestones", "totalClips", "ticks", "decisions", "tokens" (null for agent runs), "usd", "submittedAt", "verified": true },
-    "attempts": 4, "contributors": ["alice", "bob"]
+    "bests": { "400": BEST, "1000": BEST },
+    "attempts": { "400": 4, "1000": 2 }, "contributors": ["alice", "bob"]
   }]
 }
 ```
 
-Rows are sorted by the ranking above. The viewer's columns are rank, model, setup, score, ticks, decisions, tokens, player (GitHub handle and avatar from `https://github.com/<handle>.png`), verified badge and "best of N".
+`BEST` = `{ "runId", "github", "harness", "agentLabel?", "seed", "score", "milestones", "totalClips", "ticks", "decisions", "tokens" (null for agent runs), "usd", "submittedAt", "verified": true }`, where score, milestones, clips, ticks and decisions are the values at that checkpoint (decision budget). `bests` keeps the best run per checkpoint and `attempts` counts the runs that reached it; v2 summaries count as having only "400". Rows are sorted by their 400 checkpoint, using the ranking above. The viewer's columns are rank, model, setup, score, ticks, decisions, tokens, player (GitHub handle and avatar from `https://github.com/<handle>.png`), verified badge and "best of N".
