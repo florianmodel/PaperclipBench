@@ -27,8 +27,6 @@
   main { max-width: 1240px; margin: 0 auto; padding: 18px 16px 48px; }
 
   /* Header: a counter first, everything else after. */
-  .masthead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; }
-  .masthead h1 { font-size: 13px; font-weight: normal; margin: 0; color: var(--muted); letter-spacing: .02em; }
   .counter { font-size: 26px; margin: 6px 0 4px; font-weight: bold; }
   .counter small { font-size: 13px; font-weight: normal; color: var(--muted); }
   .make-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
@@ -99,7 +97,10 @@
   .ladder { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
   @media (max-width: 900px) { .ladder { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @media (max-width: 560px) { .ladder { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  .quip { font-size: 12px; color: var(--muted); }
+  /* Commentary in the game's console style: one line, visible 7 s, then a 2 s fade. */
+  .quip { font: 12px/1.4 "Lucida Sans Typewriter", "Lucida Console", Monaco, monospace; min-height: 1.4em; margin: -4px 0 12px; opacity: 0; transition: opacity 2s linear; }
+  .quip.show { opacity: 1; transition: none; }
+  .quip:not(:empty)::before { content: "."; margin-right: 6px; }
   .project {
     border: 1px solid var(--ink);
     padding: 5px 8px;
@@ -130,35 +131,27 @@
 
   footer { margin-top: 36px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
   footer p { margin: 0 0 4px; }
-  h1 a, footer a { color: inherit; }
+  footer a { color: inherit; }
 
   /* The leaderboard conversion gag. */
   .converting .model, .converting .harness-cell { color: var(--muted); }
-  @media (prefers-reduced-motion: no-preference) {
-    .counter.bump { animation: bump .18s ease-out; }
-    @keyframes bump { 50% { transform: scale(1.04); } }
-  }
 </style>
 </head>
 <body>
 <main>
-  <div class="masthead">
-    <h1>PaperclipBench &middot; how far can an LLM get in <a href="https://www.decisionproblem.com/paperclips/" target="_blank" rel="noopener">Universal Paperclips</a>?</h1>
-  </div>
   <div class="counter" id="counter">Paperclips: <span id="myClips">0</span> <small>(made by you)</small></div>
   <div class="make-row">
     <button type="button" id="makeClip">Make Paperclip</button>
     <button type="button" id="convert" hidden>Convert leaderboard into paperclips</button>
     <button type="button" id="resetClips" hidden>Reset</button>
-    <span class="quip" id="quip" aria-live="polite"></span>
   </div>
 
+  <div class="quip" id="quip" aria-live="polite"></div>
   <div class="banner" id="banner" hidden></div>
 
   <section class="panel" id="milestoneSection">
     <h2>Milestones</h2>
     <hr>
-    <p class="note">Top row: the score ladder, and how many leaderboard rows have reached each step. Bottom row: community goals, unlocked by verified submissions.</p>
     <div class="ladder" id="milestoneChart"></div>
   </section>
 
@@ -285,8 +278,13 @@
   }
 
   // One line next to the button for the human contestant's running commentary.
+  let quipTimer = 0;
   function say(text) {
-    $('#quip').textContent = text;
+    const el = $('#quip');
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(quipTimer);
+    quipTimer = setTimeout(() => el.classList.remove('show'), 7000);
   }
 
   // ---------- data ----------
@@ -541,10 +539,6 @@
           : `${short(next.model)} has milestones you cannot click your way to.`);
       }
     }
-    const counter = $('#counter');
-    counter.classList.remove('bump');
-    void counter.offsetWidth;
-    counter.classList.add('bump');
     renderCounter();
     renderBoard();
     if ($('#boardDetail').classList.contains('show')) showDetail(HUMAN_ID);
