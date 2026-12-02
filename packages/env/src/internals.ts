@@ -11,6 +11,34 @@ export const MAKE_CLIPS_EVAL = "clipClick";
 // identity so a refreshed mirror cannot reuse old results.
 export const GAME_REVISION = "d1e9177d02f7460363ebc7d28fe133228db18ed5";
 
+/**
+ * Batch build actions: the quantities are exactly the game's buttons
+ * (makeHarvester(1|10|100|1000), makeFarm(1|10|100), ...). make_factory has
+ * no batch button and is deliberately absent.
+ */
+export const BATCH_QUANTITIES = {
+  make_harvester: [1, 10, 100, 1000],
+  make_wire_drone: [1, 10, 100, 1000],
+  make_farm: [1, 10, 100],
+  make_battery: [1, 10, 100],
+} as const satisfies Record<string, readonly number[]>;
+export type BatchActionType = keyof typeof BATCH_QUANTITIES;
+
+export function isBatchAction(type: string): type is BatchActionType {
+  return Object.prototype.hasOwnProperty.call(BATCH_QUANTITIES, type);
+}
+
+/** Selector for the exact button of a batch action, e.g. `button[onclick="makeHarvester(100)"]`. */
+export function batchSelector(type: BatchActionType, n: number): string {
+  return `button[onclick="${ACTION_TO_DOM[type]!.fn}(${n})"]`;
+}
+
+/** Quantity encoded in a batch button's onclick (`makeHarvester(100)` -> 100), or undefined. */
+export function batchQuantityOf(onclickAttr: string): number | undefined {
+  const m = onclickAttr.match(/^[a-zA-Z]+\(\s*(\d+)\s*\)$/);
+  return m ? Number(m[1]) : undefined;
+}
+
 export const STRAT_PICKER_SELECTOR = "#stratPicker";
 
 export const ACTION_TO_DOM: Record<string, DomMapping> = {

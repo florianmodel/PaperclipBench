@@ -44,6 +44,26 @@ describe("narrated harness render", () => {
   });
 });
 
+describe("narrated harness batch quantities", () => {
+  const batch = {
+    ...snap,
+    actions: [{ id: "make_harvester", label: "Harvester Drone", enabled: true, quantities: [1, 10, 100] }],
+  };
+  it("lists the clickable n values and documents n in the system prompt", () => {
+    expect(h.render(batch)).toContain("make_harvester n=1|10|100 — Harvester Drone");
+    expect(h.systemPrompt()).toContain('{"type":"make_harvester","n":100}');
+  });
+  it("parses n and keeps the default", () => {
+    const r = h.parse('{"type":"make_harvester","n":100}');
+    expect(r.ok && r.action).toEqual({ type: "make_harvester", n: 100 });
+    const d = h.parse('{"type":"make_farm"}');
+    expect(d.ok && d.action).toEqual({ type: "make_farm" });
+    // an out-of-vocabulary n is never passed through as the action's n
+    const bad = h.parse('{"type":"make_farm","n":1000}');
+    expect(bad.ok && (bad.action as { n?: number }).n).not.toBe(1000);
+  });
+});
+
 describe("narrated harness parse", () => {
   it("parses a valid JSON action", () => {
     const r = h.parse('{"type":"make_clips","n":10}');

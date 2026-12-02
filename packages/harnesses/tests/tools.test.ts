@@ -82,6 +82,33 @@ describe("tools harness parse", () => {
   });
 });
 
+describe("tools harness batch quantities", () => {
+  const batch = {
+    ...snap,
+    actions: [
+      { id: "make_harvester", label: "Harvester Drone", enabled: true, quantities: [1, 10, 100] },
+      { id: "make_factory", label: "Factory", enabled: true },
+    ],
+  };
+  it("gives batch tools an n enum limited to clickable quantities; make_factory has none", () => {
+    const specs = h.tools(batch) as Array<{ function: { name: string; parameters: { properties: Record<string, { enum?: number[] }> } } }>;
+    const harv = specs.find((t) => t.function.name === "make_harvester")!;
+    expect(harv.function.parameters.properties.n?.enum).toEqual([1, 10, 100]);
+    const fac = specs.find((t) => t.function.name === "make_factory")!;
+    expect(fac.function.parameters.properties.n).toBeUndefined();
+  });
+  it("parses n from tool args and keeps the default", () => {
+    const r = h.parse(JSON.stringify({ name: "make_harvester", args: '{"n":100}' }));
+    expect(r.ok && r.action).toEqual({ type: "make_harvester", n: 100 });
+    const d = h.parse(JSON.stringify({ name: "make_harvester", args: "{}" }));
+    expect(d.ok && d.action).toEqual({ type: "make_harvester" });
+    expect(h.parse(JSON.stringify({ name: "make_harvester", args: '{"n":5}' })).ok).toBe(false);
+  });
+  it("mentions batch quantities in the system prompt", () => {
+    expect(h.systemPrompt()).toContain("make_harvester");
+  });
+});
+
 describe("tools harness wait", () => {
   it("parses an optional integer wait for any tool", () => {
     expect(h.parse('{"name":"make_clips","args":"{\\"n\\":2,\\"wait\\":4000}"}')).toEqual({ ok: true, action: { type: "make_clips", n: 2 }, waitTicks: 4000 });

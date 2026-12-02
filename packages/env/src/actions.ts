@@ -2,6 +2,8 @@ import type { Page } from "playwright";
 import { ActionSchema, type Action, type Snapshot } from "./schema.js";
 import {
   ACTION_TO_DOM,
+  batchSelector,
+  isBatchAction,
   PRICE_BUTTONS,
   PROBE_STAT_BUTTONS,
   MAKE_CLIPS_EVAL,
@@ -47,6 +49,17 @@ export function validateAction(a: unknown, snap: Snapshot): ExecResult {
     return available.has(compoundId)
       ? { ok: true, detail: compoundId }
       : { ok: false, reason: "not_enabled", detail: compoundId };
+  }
+  if (isBatchAction(act.type)) {
+    const n = (act as { n?: number }).n ?? 1;
+    const detail = n === 1 ? act.type : `${act.type}:${n}`;
+    if (!available.has(act.type)) return { ok: false, reason: "not_enabled", detail };
+    const entry = snap.actions.find((x) => x.id === act.type);
+    // Snapshots without `quantities` predate batch support: only x1 is known.
+    const clickable = entry?.quantities ?? [1];
+    return clickable.includes(n)
+      ? { ok: true, detail }
+      : { ok: false, reason: "not_enabled", detail };
   }
   return available.has(act.type)
     ? { ok: true, detail: act.type }
@@ -133,6 +146,13 @@ export async function executeAction(page: Page, a: Action, snap: Snapshot): Prom
     default: {
       const m = ACTION_TO_DOM[a.type];
       if (!m) return { ok: false, reason: "invalid_action", detail: a.type };
+      if (isBatchAction(a.type)) {
+        const n = (a as { n?: number }).n ?? 1;
+        const detail = n === 1 ? a.type : `${a.type}:${n}`;
+        return (await clickFirst(page, batchSelector(a.type, n)))
+          ? { ok: true, detail }
+          : { ok: false, reason: "dom_miss", detail };
+      }
       return (await clickFirst(page, m.selector))
         ? { ok: true, detail: a.type }
         : { ok: false, reason: "dom_miss", detail: a.type };

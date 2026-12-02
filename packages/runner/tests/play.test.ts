@@ -88,6 +88,27 @@ describe("legal actions", () => {
   });
 });
 
+describe("batch build actions in play", () => {
+  const batch = snap({ actions: [
+    { id: "make_harvester", label: "x", enabled: true, quantities: [1, 10, 100] },
+    { id: "make_factory", label: "x", enabled: true },
+  ] } as Partial<Snapshot>);
+  it("parses n and the bare type", () => {
+    expect(parseActionInput('{"type":"make_harvester","n":100}')).toEqual({ ok: true, action: { type: "make_harvester", n: 100 } });
+    expect(parseActionInput("make_harvester")).toEqual({ ok: true, action: { type: "make_harvester" } });
+    expect(parseActionInput('{"type":"make_harvester","n":7}')).toMatchObject({ ok: false });
+    expect(parseActionInput('{"type":"make_farm","n":1000}')).toMatchObject({ ok: false });
+  });
+  it("renders one legal example per clickable n, all parseable", () => {
+    const js = legalActions(batch).map((x) => x.json);
+    expect(js).toEqual(expect.arrayContaining([
+      '{"type":"make_harvester","n":1}', '{"type":"make_harvester","n":10}', '{"type":"make_harvester","n":100}', '{"type":"make_factory"}',
+    ]));
+    expect(js).not.toContain('{"type":"make_harvester","n":1000}');
+    for (const j of js) expect(parseActionInput(j).ok, j).toBe(true);
+  });
+});
+
 describe("state file", () => {
   const st: PlayState = {
     pid: process.pid, port: 1234, token: "t", runId: "abc", runDir: "/r", results: "/res", seed: 1,

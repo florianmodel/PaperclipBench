@@ -10,6 +10,9 @@ export const AvailableActionSchema = z.object({
   id: z.string(),
   label: z.string(),
   enabled: z.boolean(),
+  // Batch build actions only: the n values whose button is clickable right
+  // now. Not part of hashSnapshot (see below), so older logs still replay.
+  quantities: z.array(z.number().int().positive()).optional(),
 });
 export type AvailableAction = z.infer<typeof AvailableActionSchema>;
 
@@ -71,11 +74,11 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("add_memory") }),
   z.object({ type: z.literal("upgrade_invest_engine") }),
   z.object({ type: z.literal("buy_project"), id: z.string() }),
-  z.object({ type: z.literal("make_harvester") }),
-  z.object({ type: z.literal("make_wire_drone") }),
+  z.object({ type: z.literal("make_harvester"), n: z.union([z.literal(1), z.literal(10), z.literal(100), z.literal(1000)]).optional() }),
+  z.object({ type: z.literal("make_wire_drone"), n: z.union([z.literal(1), z.literal(10), z.literal(100), z.literal(1000)]).optional() }),
   z.object({ type: z.literal("make_factory") }),
-  z.object({ type: z.literal("make_farm") }),
-  z.object({ type: z.literal("make_battery") }),
+  z.object({ type: z.literal("make_farm"), n: z.union([z.literal(1), z.literal(10), z.literal(100)]).optional() }),
+  z.object({ type: z.literal("make_battery"), n: z.union([z.literal(1), z.literal(10), z.literal(100)]).optional() }),
   z.object({ type: z.literal("launch_probe") }),
   z.object({ type: z.literal("raise_probe_stat"), stat: ProbeStatSchema }),
   z.object({ type: z.literal("lower_probe_stat"), stat: ProbeStatSchema }),
@@ -102,5 +105,8 @@ export function stageOf(s: Snapshot): 1 | 2 | 3 {
  * every decision so a replay can prove it reached the identical game state.
  */
 export function hashSnapshot(s: Snapshot): string {
-  return createHash("sha256").update(JSON.stringify(s)).digest("hex");
+  // `quantities` is derived display data added after logs existed; leaving it
+  // out keeps the hash of every earlier snapshot unchanged.
+  const canonical = { ...s, actions: s.actions.map(({ quantities: _q, ...a }) => a) };
+  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
