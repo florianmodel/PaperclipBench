@@ -38,6 +38,8 @@ export interface RunOptions {
    * ends with reason "agent_stopped" (a clean stop, scored like any other run).
    */
   shouldStop?: () => boolean;
+  /** Use this client instead of building one from the registry (tests, rebuilding a run from its logged replies). */
+  client?: Pick<OpenRouterClient, "complete">;
 }
 
 export interface RunResult {
@@ -222,7 +224,7 @@ export async function runEntry(
   });
 
   try {
-    let llm: { model: ModelInfo; client: OpenRouterClient } | null = null;
+    let llm: { model: ModelInfo; client: Pick<OpenRouterClient, "complete"> } | null = null;
     if (opts.agent === "llm") {
       const { model, provider } = resolveModelRoute(entry.model, entry.provider);
       // Gateway variants (e.g. OpenCode Go vs Zen) may use a different base
@@ -230,7 +232,7 @@ export async function runEntry(
       const envBaseUrl = process.env[`${provider.id.toUpperCase()}_BASE_URL`];
       llm = {
         model,
-        client: new OpenRouterClient({
+        client: opts.client ?? new OpenRouterClient({
           apiKey: opts.apiKey ?? process.env[provider.apiKeyEnv] ?? "",
           baseUrl: envBaseUrl || provider.baseUrl,
         }),
