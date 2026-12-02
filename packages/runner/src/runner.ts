@@ -295,7 +295,10 @@ export async function runEntry(
             content: res.content ?? "",
             toolCalls: res.toolCalls ?? null,
           });
-          caps.recordUsage(llm.model, res.usage.prompt_tokens, res.usage.completion_tokens);
+          caps.recordUsage(llm.model, res.usage.prompt_tokens, res.usage.completion_tokens, {
+            cachedTokens: res.usage.cached_tokens,
+            cacheWriteTokens: res.usage.cache_write_tokens,
+          });
           log.append({
             t: "accounting",
             totals: { decisions: seq, ...totalsExtra() },

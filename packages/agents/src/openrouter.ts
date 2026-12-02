@@ -13,10 +13,20 @@ export interface CompleteRequest {
   maxTokens?: number;
 }
 
+export interface Usage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  /** Prompt tokens read from the prompt cache (OpenRouter prompt_tokens_details.cached_tokens). Present only when reported. */
+  cached_tokens?: number;
+  /** Prompt tokens written to the prompt cache (prompt_tokens_details.cache_write_tokens). Present only when reported. */
+  cache_write_tokens?: number;
+}
+
 export interface CompleteResult {
   content: string;
   toolCalls: Array<{ name: string; args: string }> | null;
-  usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+  usage: Usage;
 }
 
 export const DEFAULT_TEMPERATURE = 0.2;
@@ -25,12 +35,42 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 
 const OPENROUTER_API = "https://openrouter.ai/api/v1/chat/completions";
 
+/**
+ * Anthropic models (slugs `anthropic/...`) get one explicit cache breakpoint
+ * at the end of the stable prefix: the leading run of system messages.
+ * ConversationBuffer emits only the fixed system prompt there, so it is the
+ * part that is identical between calls. Everything else is left untouched,
+ * and so is every other provider's request.
+ */
+export function toWireMessages(model: string, messages: ChatMessage[]): unknown[] {
+  if (!model.startsWith("anthropic/")) return messages;
+  let idx = -1;
+  for (let i = 0; i < messages.length && messages[i]?.role === "system"; i++) idx = i;
+  const last = idx >= 0 ? messages[idx] : undefined;
+  if (!last?.content) return messages;
+  return messages.map((m, i) =>
+    i === idx
+      ? { ...m, content: [{ type: "text", text: m.content, cache_control: { type: "ephemeral" } }] }
+      : m,
+  );
+}
+
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503]);
 // Free-tier gateways (Zen -free slugs) rate-limit aggressively; give 429s
 // more attempts and a longer capped backoff than transient 5xx errors.
 const attemptLimit = (status: number): number => (status === 429 ? 6 : 3);
 const waitMs = (base: number, attempt: number): number =>
   Math.min(60_000, base * 2 ** (attempt - 1));
+
+function normalizeUsage(
+  u: Usage & { prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number } },
+): Usage {
+  const d = u.prompt_tokens_details;
+  const out: Usage = { prompt_tokens: u.prompt_tokens, completion_tokens: u.completion_tokens, total_tokens: u.total_tokens };
+  if (typeof d?.cached_tokens === "number") out.cached_tokens = d.cached_tokens;
+  if (typeof d?.cache_write_tokens === "number") out.cache_write_tokens = d.cache_write_tokens;
+  return out;
+}
 
 export class OpenRouterClient {
   constructor(
@@ -59,7 +99,7 @@ export class OpenRouterClient {
       try {
         res = await this.post({
         model: req.model,
-        messages: req.messages,
+        messages: toWireMessages(req.model, req.messages),
         ...(req.tools?.length ? { tools: req.tools, tool_choice: "auto" } : {}),
         temperature: req.temperature ?? DEFAULT_TEMPERATURE,
         max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
@@ -79,7 +119,7 @@ export class OpenRouterClient {
               tool_calls?: Array<{ function: { name: string; arguments: string } }>;
             };
           }>;
-          usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+          usage?: Usage & { prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number } };
         };
         try {
           j = (await res.json()) as typeof j;
@@ -100,7 +140,7 @@ export class OpenRouterClient {
           toolCalls:
             msg?.tool_calls?.map((t) => ({ name: t.function.name, args: t.function.arguments })) ??
             null,
-          usage: j.usage,
+          usage: normalizeUsage(j.usage),
         };
       }
       const txt = await res.text().catch(() => "");
