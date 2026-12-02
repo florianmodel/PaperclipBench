@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  CHECKPOINTS,
+  ticksForDecisions,
   hashSnapshot,
   MS_PER_TICK,
   PaperclipEnv,
@@ -120,6 +122,7 @@ export class GameSession {
   private doneReason: EndReason | null = null;
   private nextTrigger: "cadence" | "wakeup" = "cadence";
   private ended = false;
+  private readonly checkpointsLogged = new Set<number>();
   private readonly seen = new Set<string>();
   private unreported: string[] = [];
   private readonly stuck: TickStuckDetector;
@@ -150,6 +153,9 @@ export class GameSession {
         ...(opts.agentLabel !== undefined && { agentLabel: opts.agentLabel }),
         configVersion: opts.cfg.configVersion,
         resumed: false,
+        // The run's own budget and spending caps; deliberately not part of the condition.
+        target: opts.cfg.maxDecisions,
+        caps: opts.cfg.caps,
         condition: opts.condition,
       },
     });
@@ -187,7 +193,7 @@ export class GameSession {
       decisionsUsed: seq - 1,
       decisionsLeft: Math.max(0, this.opts.cfg.maxDecisions - (seq - 1)),
       ticksUsed: this.tickCount,
-      ticksLeft: Math.max(0, this.opts.cfg.env.maxTicks - this.tickCount),
+      ticksLeft: Math.max(0, ticksForDecisions(this.opts.cfg.maxDecisions) - this.tickCount),
     };
     const obs: Observation = {
       seq,
@@ -225,6 +231,20 @@ export class GameSession {
       return "stuck";
     }
     return null;
+  }
+
+  /** Log budget checkpoint `n` once, from `snap`, the snapshot at this moment. */
+  private logCheckpoint(n: number, seq: number, snap: Snapshot): void {
+    if (this.checkpointsLogged.has(n)) return;
+    this.checkpointsLogged.add(n);
+    this.log.append({ t: "checkpoint", n, seq, clockMs: this.clockMs, totalClips: snap.totalClips, snapHash: hashSnapshot(snap) });
+  }
+
+  /** Checkpoints within the target whose tick budget the clock has reached. */
+  private tickCheckpoints(seq: number, snap: Snapshot): void {
+    for (const n of CHECKPOINTS) {
+      if (n <= this.opts.cfg.maxDecisions && this.tickCount >= ticksForDecisions(n)) this.logCheckpoint(n, seq, snap);
+    }
   }
 
   /** Execute `action` at the pending decision, then advance to the next decision point. */
@@ -269,37 +289,46 @@ export class GameSession {
 
     if (obs.seq % cfg.env.checkpointEveryDecisions === 0) {
       await writeJsonAtomically(path.join(this.opts.runDir, "checkpoint.json"), await this.env.checkpoint());
-      this.log.append({ t: "checkpoint", ticks: curr.ticks });
+      this.log.append({ t: "autosave", ticks: curr.ticks });
     }
 
     this.lastActTick = this.tickCount;
     this.nextTrigger = "cadence";
-    // The final decision still gets its full wait so its effects are scored.
+    // The final decision and each checkpoint decision still get their full wait (no early wakeup),
+    // so a run's state at checkpoint N is the same whatever its target.
     const lastDecision = obs.seq >= cfg.maxDecisions;
+    const fullWait = lastDecision || CHECKPOINTS.includes(obs.seq);
+    const targetTicks = ticksForDecisions(cfg.maxDecisions);
 
     // Advance in fixed chunks; stop at the wait, a wake-up trigger, the tick budget, or the end.
+    // A chunk is cut short so that it lands exactly on the next checkpoint's tick budget,
+    // whatever the target is (a checkpoint's state never depends on the run's target).
     while (!end) {
       const remaining = Math.min(
         waitTicks - (this.tickCount - this.lastActTick),
-        cfg.env.maxTicks - this.tickCount,
+        targetTicks - this.tickCount,
       );
       if (remaining <= 0) break;
-      const chunk = Math.min(cfg.env.wakeCheckTicks, remaining);
+      const nextBoundary = Math.min(...CHECKPOINTS.map(ticksForDecisions).filter((t) => t > this.tickCount));
+      const chunk = Math.min(cfg.env.wakeCheckTicks, remaining, nextBoundary - this.tickCount);
       await this.env.advanceTicks(chunk);
       this.tickCount += chunk;
       prev = curr;
       curr = await this.env.snapshot();
       this.snap = curr;
       this.noteMilestones(prev, curr, milestones);
+      this.tickCheckpoints(obs.seq, curr);
       end = this.endCheck(curr);
       if (end) break;
-      if (!lastDecision && firedWakeups(prev, curr, cfg.env.wakeupTriggers).length > 0) {
+      if (!fullWait && firedWakeups(prev, curr, cfg.env.wakeupTriggers).length > 0) {
         this.nextTrigger = "wakeup";
         break;
       }
     }
 
-    if (!end && this.tickCount >= cfg.env.maxTicks) end = "tick_budget";
+    // A checkpoint decision has now used its decisions: its wait is over and the run did not end early.
+    if (!end && CHECKPOINTS.includes(obs.seq) && obs.seq <= cfg.maxDecisions) this.logCheckpoint(obs.seq, obs.seq, curr);
+    if (!end && this.tickCount >= targetTicks) end = "tick_budget";
     if (!end && lastDecision) end = "max_decisions";
     this.doneReason = end;
     await this.log.flush();

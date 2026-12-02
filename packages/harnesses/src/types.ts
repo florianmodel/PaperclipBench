@@ -22,7 +22,8 @@ export interface LastAction {
 
 export interface Harness {
   id: "json" | "narrated" | "tools";
-  systemPrompt(): string;
+  /** `target` is the run's decision budget (default: the first checkpoint); it only changes the budget numbers in the text. */
+  systemPrompt(target?: number): string;
   render(snap: Snapshot, last?: LastAction | null, budget?: Budget): string;
   parse(replyText: string): ParseResult;
   tools?(snap: Snapshot): unknown[];

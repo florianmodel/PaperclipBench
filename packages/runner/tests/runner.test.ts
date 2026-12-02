@@ -107,21 +107,22 @@ describe("runner model-time and recovery contracts", () => {
   it("honours and clamps the agent's wait, logs it, and ends with tick_budget", async () => {
     const f = fakeEnv();
     mocks.create.mockResolvedValue(f.e);
-    const replies = ['{"type":"noop","wait":50}', '{"type":"noop","wait":99999}', '{"type":"noop"}', '{"type":"noop"}'];
+    const replies = ['{"type":"noop","wait":50}', '{"type":"noop","wait":99999}', '{"type":"noop","wait":99999}', '{"type":"noop","wait":99999}', '{"type":"noop","wait":99999}'];
     mocks.complete.mockImplementation(async () => ({ content: replies.shift() ?? '{"type":"noop"}', usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }));
-    const timed = { ...cfg, maxDecisions: 5, env: { ...cfg.env, cadenceTicks: 300, maxTicks: 10_500, stuckTicks: 10_000_000 } };
+    // 5 decisions = 37,500 ticks of budget
+    const timed = { ...cfg, maxDecisions: 5, env: { ...cfg.env, cadenceTicks: 300, stuckTicks: 10_000_000 } };
     const root = mkdtempSync(path.join(tmpdir(), "paperclip-runner-"));
     const result = await runEntry(entry, timed, root, { agent: "llm", apiKey: "test" });
     expect(result.status).toBe("completed_ticks");
     const file = path.join(root, "runs", result.runId, `${result.runId}.jsonl`);
     const ev = (await readFile(file, "utf8")).split("\n").filter(Boolean).map((l) => JSON.parse(l));
     const act = ev.filter((e) => e.t === "action");
-    expect(act.map((a) => a.waitTicks)).toEqual([100, 10_000, 300, 300]);
-    expect(act.map((a) => a.clockMs)).toEqual([0, 1_000, 101_000, 104_000]);
-    expect(ev[ev.length - 1]).toMatchObject({ t: "run_end", reason: "tick_budget", clockMs: 105_000 });
+    expect(act.map((a) => a.waitTicks)).toEqual([100, 10_000, 10_000, 10_000, 10_000]);
+    expect(act.map((a) => a.clockMs)).toEqual([0, 1_000, 101_000, 201_000, 301_000]);
+    expect(ev[ev.length - 1]).toMatchObject({ t: "run_end", reason: "tick_budget", clockMs: 375_000 });
     const obs = ev.filter((e) => e.t === "obs");
-    expect(obs).toHaveLength(4);
-    expect(obs[3].trigger).toBe("cadence");
+    expect(obs).toHaveLength(5);
+    expect(obs[4].trigger).toBe("cadence");
   });
 
   it("marks a decision without a valid reply as fallback_noop", async () => {
@@ -206,7 +207,8 @@ describe("runner model-time and recovery contracts", () => {
     const summary = JSON.parse(await readFile(path.join(root, "runs", runId, "summary.json"), "utf8"));
     expect(summary.condition).toMatchObject({
       configVersion: cfg.configVersion,
-      maxDecisions: cfg.maxDecisions,
+      checkpoints: [400, 1000, 3000],
+      ticksPerDecision: 7500,
       gameRevision: "test-revision",
       timingPolicy: "virtual-clock-v2",
       agent: "llm",
@@ -229,9 +231,9 @@ describe("runner model-time and recovery contracts", () => {
       primaryScore: 9,
       condition: {
         configVersion: cfg.configVersion,
-        maxDecisions: cfg.maxDecisions,
+        checkpoints: [400, 1000, 3000],
+        ticksPerDecision: 7500,
         env: cfg.env,
-        caps: cfg.caps,
         gameRevision: "test-revision",
         timingPolicy: "virtual-clock-v2",
         agent: "llm",

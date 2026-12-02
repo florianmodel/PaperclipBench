@@ -6,7 +6,7 @@ export const HASH = "a".repeat(64);
 
 export function makeCondition(over: Partial<RunCondition> = {}): RunCondition {
   return {
-    configVersion: "v2", maxDecisions: 3, env: DEFAULT_ENV, caps: { maxLlmCalls: 9, maxTotalTokens: 1000, maxUsdEstimate: 10 },
+    configVersion: "v2", checkpoints: [400, 1000, 3000], ticksPerDecision: 7500, env: DEFAULT_ENV,
     gameRevision: "rev", timingPolicy: "virtual", agent: "llm", harness: "json", temperature: 0.2, maxTokens: 4096, repairLimit: 2,
     promptHash: "p", ...over,
   };
@@ -14,7 +14,7 @@ export function makeCondition(over: Partial<RunCondition> = {}): RunCondition {
 
 /** A small valid model-track log: 2 decisions, the second needing one repair. Replies are json-harness replies. */
 export function makeLog(condition = makeCondition()): { events: Ev[]; summary: Ev } {
-  const meta = { eventSchema: 2, model: "m", harness: condition.harness, seed: 1, agent: condition.agent, configVersion: condition.configVersion, condition };
+  const meta = { eventSchema: 2, model: "m", harness: condition.harness, seed: 1, agent: condition.agent, configVersion: condition.configVersion, target: 400, caps: { maxLlmCalls: 9, maxTotalTokens: 1000, maxUsdEstimate: 10 }, condition };
   const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
   const noop = '{"type":"noop"}';
   const events: Ev[] = [
@@ -35,6 +35,7 @@ export function makeLog(condition = makeCondition()): { events: Ev[]; summary: E
     runId: "run1", model: "m", harness: condition.harness, seed: 1, agent: condition.agent, condition,
     status: "completed_max", primaryScore: 0, milestones: {}, milestonePoints: 0, totalClips: 0, ticksUsed: 60,
     tokens: { prompt: 30, completion: 15 }, usdEstimate: 0, llmCalls: 3,
+    checkpoints: { "400": { score: 0, milestonePoints: 0, milestones: {}, totalClips: 0, ticks: 60, decisions: 2 } },
   };
   return { events, summary };
 }

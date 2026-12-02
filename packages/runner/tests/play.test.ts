@@ -27,7 +27,7 @@ describe("parseStartArgs", () => {
   it("parses and applies defaults", () => {
     const a = parseStartArgs(["--label=me / model", "--seed=2", "--model=claude-opus-5-5"], "/work");
     expect(a).toMatchObject({ harness: "narrated", seed: 2, label: "me / model", model: "claude-opus-5-5", results: "/work/results", max: 400 });
-    expect(parseStartArgs(["--label=x", "--model=m", "--results=/abs/r", "--max=10", "--harness=json"], "/w")).toMatchObject({ results: "/abs/r", max: 10, harness: "json" });
+    expect(parseStartArgs(["--label=x", "--model=m", "--results=/abs/r", "--max=1000", "--harness=json"], "/w")).toMatchObject({ results: "/abs/r", max: 1000, harness: "json" });
   });
   it("rejects bad input", () => {
     expect(() => parseStartArgs([])).toThrow(/label/);

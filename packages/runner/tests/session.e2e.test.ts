@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_MATRIX, TIMING_POLICY } from "@pb/env";
+import { CHECKPOINTS, DEFAULT_MATRIX, TICKS_PER_DECISION, TIMING_POLICY } from "@pb/env";
 import { getHarness } from "@pb/harnesses";
 import type { RunCondition } from "@pb/score";
 import { GameSession } from "../src/session.js";
@@ -11,12 +11,13 @@ import { scriptedDecision } from "../src/bots/scripted.js";
 const GAME_READY = existsSync(path.resolve(import.meta.dirname, "../../env/game/index2.html"));
 const DECISIONS = 60;
 
-async function play(seed: number, maxTicks?: number): Promise<Record<string, unknown>[]> {
+// `tickTarget`: a small decision target whose tick budget (target x 7500) the 10,000-tick waits use up first (no wakeups, so every wait runs in full).
+async function play(seed: number, tickTarget?: number): Promise<Record<string, unknown>[]> {
   const root = mkdtempSync(path.join(tmpdir(), "paperclip-session-"));
-  const cfg = { ...DEFAULT_MATRIX, maxDecisions: DECISIONS, env: { ...DEFAULT_MATRIX.env, ...(maxTicks !== undefined && { maxTicks }) }, entries: [] };
+  const cfg = { ...DEFAULT_MATRIX, maxDecisions: tickTarget ?? DECISIONS, ...(tickTarget !== undefined && { env: { ...DEFAULT_MATRIX.env, wakeupTriggers: [] } }), entries: [] };
   const harness = getHarness("json");
   const condition = {
-    configVersion: cfg.configVersion, maxDecisions: cfg.maxDecisions, env: cfg.env, caps: cfg.caps,
+    configVersion: cfg.configVersion, checkpoints: [...CHECKPOINTS], ticksPerDecision: TICKS_PER_DECISION, env: cfg.env,
     gameRevision: "e2e", timingPolicy: TIMING_POLICY, agent: "scripted", harness: "json",
     temperature: 0, maxTokens: 1, repairLimit: 0, promptHash: "e2e",
   } as RunCondition;
@@ -26,7 +27,7 @@ async function play(seed: number, maxTicks?: number): Promise<Record<string, unk
   let reason = null as Awaited<ReturnType<GameSession["act"]>>["done"];
   while (!reason) {
     const ob = await session.observe();
-    const r = await session.act(scriptedDecision(ob.snap), { source: "scripted", fromAttempt: null, ...(maxTicks === undefined && ob.seq % 3 === 0 && { waitTicks: 100 + ob.seq * 10 }), ...(maxTicks !== undefined && { waitTicks: 1000 }) });
+    const r = await session.act(scriptedDecision(ob.snap), { source: "scripted", fromAttempt: null, ...(tickTarget === undefined && ob.seq % 3 === 0 && { waitTicks: 100 + ob.seq * 10 }), ...(tickTarget !== undefined && { waitTicks: 10_000 }) });
     reason = r.done;
   }
   await session.end(reason);
@@ -68,10 +69,10 @@ describe("GameSession determinism", () => {
 
   it("ends with tick_budget when the game-time budget runs out, cutting the last wait", { timeout: 300_000 }, async () => {
     if (!GAME_READY) return;
-    const ev = await play(1, 3500);
+    const ev = await play(1, 4); // 4 decisions: 30,000 ticks of budget, used up by the third 10,000-tick wait
     const actions = ev.filter((e) => e.t === "action");
-    expect(actions.map((a) => a.waitTicks)).toEqual([1000, 1000, 1000, 1000]);
+    expect(actions.map((a) => a.waitTicks)).toEqual([10_000, 10_000, 10_000]);
     const end = ev[ev.length - 1]!;
-    expect(end).toMatchObject({ t: "run_end", reason: "tick_budget", clockMs: 35_000 });
+    expect(end).toMatchObject({ t: "run_end", reason: "tick_budget", clockMs: 300_000 });
   });
 });

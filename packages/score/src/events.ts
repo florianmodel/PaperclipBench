@@ -27,7 +27,14 @@ export type RunEvent =
       fromAttempt: number | null;
     }
   | { t: "milestone"; id: string; ticks: number }
-  | { t: "checkpoint"; ticks: number }
+  /** Periodic save of the game state (`checkpoint.json`); not a budget checkpoint. */
+  | { t: "autosave"; ticks: number }
+  /**
+   * Budget checkpoint N: logged once, at the first moment the run has used N decisions or
+   * N x ticksPerDecision ticks. `seq` is the decisions made so far, `snapHash` the hash of
+   * the snapshot taken at that moment.
+   */
+  | { t: "checkpoint"; n: number; seq: number; clockMs: number; totalClips: number; snapHash: string }
   | { t: "error"; message: string }
   | { t: "budget_exhausted"; usage: Record<string, number> }
   | { t: "stuck"; ticks: number }

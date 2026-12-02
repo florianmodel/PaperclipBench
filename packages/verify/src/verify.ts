@@ -45,6 +45,10 @@ async function verifyCore(text: string, summary: Ev, opts: VerifyOptions, report
   if (opts.official) errors.push(...checkOfficial(summary, opts.official, track));
   else warnings.push("no official.json given: condition and seed were not checked against the official list");
 
+  // Every status except a crash is a result. (Statuses come from the run's end reason; see summarizeLines.)
+  const STATUSES = ["completed_endgame", "completed_max", "completed_ticks", "stuck", "budget_exhausted", "stopped_by_agent"];
+  if (!STATUSES.includes(summary.status)) errors.push(`status: ${String(summary.status)} runs are not accepted (accepted: ${STATUSES.join(", ")})`);
+
   errors.push(...checkIntegrity(events, summary, track));
   errors.push(...checkSummary(lines, summary).errors);
 

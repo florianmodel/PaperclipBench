@@ -38,8 +38,9 @@ describe("integrity", () => {
     has(checkIntegrity(m, summary, "model"), "meta.seed");
   });
   it("enforces call and token caps", () => {
-    const c = makeCondition({ caps: { maxLlmCalls: 2, maxTotalTokens: 20, maxUsdEstimate: 10 } });
-    const { events, summary } = makeLog(c);
+    // caps are the run's own declaration (run_start meta), not part of the condition
+    const { events, summary } = makeLog();
+    events[0]!.meta.caps = { maxLlmCalls: 2, maxTotalTokens: 20, maxUsdEstimate: 10 };
     const errs = checkIntegrity(events, summary, "model");
     has(errs, "maxLlmCalls"); has(errs, "maxTotalTokens");
   });

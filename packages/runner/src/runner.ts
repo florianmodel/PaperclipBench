@@ -6,7 +6,7 @@ import {
   type Action,
   type MatrixConfig,
 } from "@pb/env";
-import { DEFAULT_REPAIR_LIMIT } from "@pb/env";
+import { CHECKPOINTS, DEFAULT_REPAIR_LIMIT, TICKS_PER_DECISION } from "@pb/env";
 import { GAME_REVISION, TIMING_POLICY } from "@pb/env";
 import { ConversationBuffer, getHarness, promptFingerprint, type Harness, type LastAction, type ParseResult } from "@pb/harnesses";
 import {
@@ -32,6 +32,11 @@ export interface Entry {
 export interface RunOptions {
   agent: "llm" | "scripted";
   apiKey?: string;
+  /**
+   * Polled between decisions. Once it returns true the current decision is finished and the run
+   * ends with reason "agent_stopped" (a clean stop, scored like any other run).
+   */
+  shouldStop?: () => boolean;
 }
 
 export interface RunResult {
@@ -56,7 +61,9 @@ export const MAX_TOKENS = 4096;
 
 /**
  * The run condition: everything that must match for two runs to be comparable.
- * The single source for model runs, agent runs and `official.json`.
+ * The single source for model runs, agent runs and `official.json`. It deliberately holds
+ * neither the run's target nor its spending caps (those go to run_start meta), so runs with
+ * different targets share one condition per harness and agent kind.
  */
 export function buildCondition(
   cfg: MatrixConfig,
@@ -66,9 +73,9 @@ export function buildCondition(
 ): RunCondition {
   return {
     configVersion: cfg.configVersion,
-    maxDecisions: cfg.maxDecisions,
+    checkpoints: [...CHECKPOINTS],
+    ticksPerDecision: TICKS_PER_DECISION,
     env: cfg.env,
-    caps: cfg.caps,
     gameRevision,
     timingPolicy: TIMING_POLICY,
     agent,
@@ -183,7 +190,7 @@ export async function runEntry(
       prev = JSON.parse(await readFile(path.join(runDir, "summary.json"), "utf8"));
     } catch { /* no safely completed result */ }
     if (prev && prev.runId === runId &&
-      ["completed_endgame", "completed_max", "completed_ticks", "stuck", "budget_exhausted"].includes(prev.status ?? "") &&
+      ["completed_endgame", "completed_max", "completed_ticks", "stuck", "budget_exhausted", "stopped_by_agent"].includes(prev.status ?? "") &&
       typeof prev.primaryScore === "number" && Number.isFinite(prev.primaryScore) &&
       prev.condition && computeConditionId(prev.condition) === computeConditionId(condition)) {
       return { runId, status: prev.status!, primaryScore: prev.primaryScore };
@@ -228,11 +235,15 @@ export async function runEntry(
         }),
       };
     }
-    const buffer = new ConversationBuffer(harness.systemPrompt());
+    const buffer = new ConversationBuffer(harness.systemPrompt(cfg.maxDecisions));
     let lastStage = -1;
 
     while (!endReason) {
-      // Asked before observing so an exhausted budget leaves no dangling obs.
+      // Asked before observing so a stop or an exhausted budget leaves no dangling obs.
+      if (opts.shouldStop?.()) {
+        endReason = "agent_stopped";
+        break;
+      }
       if (llm && !mayCall(caps)) {
         endReason = "budget_exhausted";
         log.append({ t: "budget_exhausted", usage: { ...caps.used } });
@@ -325,6 +336,7 @@ export async function runEntry(
       const r = await session.act(action, { ...meta, ...(waitTicks !== undefined && { waitTicks }) });
       if (llm) buffer.recordResult(`${r.result}${r.detail && r.detail !== r.result ? `: ${r.detail}` : ""}`);
       if (r.done) endReason = r.done;
+      else if (opts.shouldStop?.()) endReason = "agent_stopped";
     }
   } catch (e) {
     endReason = "crashed";
