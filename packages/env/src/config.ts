@@ -43,9 +43,20 @@ export const DEFAULT_MAX_DECISIONS = 400;
 /** Invalid-reply retries per decision; the LLM-call cap must leave room for them. */
 export const DEFAULT_REPAIR_LIMIT = 2;
 export const DEFAULT_CAPS: CapsConfig = { maxLlmCalls: DEFAULT_MAX_DECISIONS * (DEFAULT_REPAIR_LIMIT + 1), maxTotalTokens: 2_000_000, maxUsdEstimate: 10 };
-/** Caps for a given decision budget: the LLM-call cap scales so repairs never starve decisions. */
+/** Token and spend allowance per decision; at 400 decisions they equal the base caps (2M tokens, $10). */
+const TOKENS_PER_DECISION = 5_000;
+const USD_PER_DECISION = 0.025;
+/**
+ * Caps for a given decision budget. The LLM-call cap scales so repairs never
+ * starve decisions; the token and spend caps grow with larger budgets (never
+ * below the base) so a bigger budget is not silently cut short by them.
+ */
 export function capsForDecisions(maxDecisions: number, base: CapsConfig = DEFAULT_CAPS): CapsConfig {
-  return { ...base, maxLlmCalls: maxDecisions * (DEFAULT_REPAIR_LIMIT + 1) };
+  return {
+    maxLlmCalls: maxDecisions * (DEFAULT_REPAIR_LIMIT + 1),
+    maxTotalTokens: Math.max(base.maxTotalTokens, maxDecisions * TOKENS_PER_DECISION),
+    maxUsdEstimate: Math.max(base.maxUsdEstimate, Math.round(maxDecisions * USD_PER_DECISION * 100) / 100),
+  };
 }
 export interface MatrixConfig {
   configVersion: string;
