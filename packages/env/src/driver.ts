@@ -42,7 +42,9 @@ export class PaperclipEnv {
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
     try {
-      browser = await chromium.launch({ headless: cfg.headless });
+      // handleSIGINT: false so Ctrl-C does not kill the browser under a run that is finishing its
+      // decision; the process owner (bench or the play daemon) decides what to do on SIGINT.
+      browser = await chromium.launch({ headless: cfg.headless, handleSIGINT: false });
       context = await browser.newContext();
       if (cfg.seed !== undefined) {
         await context.addInitScript({ content: buildSeededRandomPatch(cfg.seed) });

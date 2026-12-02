@@ -2,7 +2,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { RunCondition, RunSummary } from "./score.js";
-import type { CapsConfig, EnvConfig } from "@pb/env";
+import type { EnvConfig } from "@pb/env";
 
 export interface AggregateSelector {
   /** Select one exact condition cohort. Required when several are present. */
@@ -40,7 +40,8 @@ function isRunCondition(value: unknown): value is RunCondition {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const c = value as Record<string, unknown>;
   return typeof c.configVersion === "string" && c.configVersion.length > 0 &&
-    typeof c.maxDecisions === "number" && Number.isInteger(c.maxDecisions) && c.maxDecisions > 0 &&
+    Array.isArray(c.checkpoints) && c.checkpoints.length > 0 && c.checkpoints.every((n) => typeof n === "number" && Number.isInteger(n) && n > 0) &&
+    typeof c.ticksPerDecision === "number" && Number.isInteger(c.ticksPerDecision) && c.ticksPerDecision > 0 &&
     typeof c.gameRevision === "string" && c.gameRevision.length > 0 &&
     typeof c.timingPolicy === "string" && c.timingPolicy.length > 0 &&
     typeof c.agent === "string" && c.agent.length > 0 &&
@@ -49,7 +50,7 @@ function isRunCondition(value: unknown): value is RunCondition {
     typeof c.maxTokens === "number" && Number.isInteger(c.maxTokens) && c.maxTokens > 0 &&
     typeof c.repairLimit === "number" && Number.isInteger(c.repairLimit) && c.repairLimit >= 0 &&
     typeof c.promptHash === "string" && c.promptHash.length > 0 &&
-    isEnvConfig(c.env) && isCapsConfig(c.caps);
+    isEnvConfig(c.env);
 }
 
 function isEnvConfig(value: unknown): value is EnvConfig {
@@ -61,18 +62,9 @@ function isEnvConfig(value: unknown): value is EnvConfig {
     typeof e.cadenceTicks === "number" && Number.isFinite(e.cadenceTicks) && e.cadenceTicks >= 0 &&
     typeof e.minWaitTicks === "number" && Number.isInteger(e.minWaitTicks) && e.minWaitTicks > 0 &&
     typeof e.maxWaitTicks === "number" && Number.isInteger(e.maxWaitTicks) && e.maxWaitTicks >= e.minWaitTicks &&
-    typeof e.maxTicks === "number" && Number.isInteger(e.maxTicks) && e.maxTicks > 0 &&
     Array.isArray(triggers) && triggers.every((t) => t === "new_project_visible" || t === "stage_change" || t === "wire_exhausted") &&
     typeof e.checkpointEveryDecisions === "number" && Number.isInteger(e.checkpointEveryDecisions) && e.checkpointEveryDecisions > 0 &&
     typeof e.headless === "boolean";
-}
-
-function isCapsConfig(value: unknown): value is CapsConfig {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  const c = value as Record<string, unknown>;
-  return typeof c.maxLlmCalls === "number" && Number.isInteger(c.maxLlmCalls) && c.maxLlmCalls > 0 &&
-    typeof c.maxTotalTokens === "number" && Number.isInteger(c.maxTotalTokens) && c.maxTotalTokens > 0 &&
-    typeof c.maxUsdEstimate === "number" && Number.isFinite(c.maxUsdEstimate) && c.maxUsdEstimate > 0;
 }
 
 function isFiniteTokens(value: unknown): value is RunSummary["tokens"] {

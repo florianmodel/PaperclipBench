@@ -1,35 +1,35 @@
 {
-  "configVersion": "v2",
+  "configVersion": "v3",
   "conditions": {
-    "5a45d56b152adfcb631444c5cad72131ab0ff1dd89ec081ac3e8b7532e416e50": {
+    "26a9260019f2ceea6b985626754bf06643ff45b35bfdefc2a9f96f1cdac129e4": {
       "track": "model",
       "harness": "narrated",
-      "note": "400 decisions, 3,000,000 ticks, wait 100-10000"
+      "note": "checkpoints 400/1000/3000 decisions (7,500 ticks each), wait 100-10000"
     },
-    "cef5135907ac1b20d40263d40d01e4b3d6b9c530b245239102c5e8456734c70b": {
+    "fed7e87165409999b1a9f4ddb017993882afc70d6b2f0579d807968fd7626e1a": {
       "track": "model",
       "harness": "json",
-      "note": "400 decisions, 3,000,000 ticks, wait 100-10000"
+      "note": "checkpoints 400/1000/3000 decisions (7,500 ticks each), wait 100-10000"
     },
-    "f1d10055250846144b3bb6e75113bec5b3f06723f47231e7811dfeac5eb295fc": {
+    "159ecb0cba1e07d61554a647cd696835c478827246fbb1831170ca3aac87ac42": {
       "track": "model",
       "harness": "tools",
-      "note": "400 decisions, 3,000,000 ticks, wait 100-10000"
+      "note": "checkpoints 400/1000/3000 decisions (7,500 ticks each), wait 100-10000"
     },
-    "996be2cd9eafcbef0464394f060a999657929c730b9714ccd0a8fa1f6f6ecb96": {
+    "d3721db65ae680d77775be429af8389cf8a8a33f90191f7fa0c49cf3b56048cd": {
       "track": "agent",
       "harness": "narrated",
-      "note": "400 decisions, 3,000,000 ticks, wait 100-10000"
+      "note": "checkpoints 400/1000/3000 decisions (7,500 ticks each), wait 100-10000"
     },
-    "1c4fa65e8a7053454ea1bc646e04deba0acdbc9280bdf2af6a731bf1333fc7d7": {
+    "b8ee6fc9ba31de4ebd6593f724c330f709c63b4714770c8070b16854f6c4c84a": {
       "track": "agent",
       "harness": "json",
-      "note": "400 decisions, 3,000,000 ticks, wait 100-10000"
+      "note": "checkpoints 400/1000/3000 decisions (7,500 ticks each), wait 100-10000"
     },
-    "688b5f2aa1c82ad9734a2894ada0716e665d7c5078b6bd44bb3d8b44f533d401": {
+    "e0104973635a4ea1d62a63c5dc381532643ef680484a669ddff49d7c623ee7ff": {
       "track": "agent",
       "harness": "tools",
-      "note": "400 decisions, 3,000,000 ticks, wait 100-10000"
+      "note": "checkpoints 400/1000/3000 decisions (7,500 ticks each), wait 100-10000"
     }
   },
   "seeds": [

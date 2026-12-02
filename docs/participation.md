@@ -30,9 +30,19 @@ Every decision is an action plus how many ticks to let the game run before the n
 
 - `waitTicks` is optional on every decision, an integer in [`minWaitTicks`, `maxWaitTicks`] = [100, 10000], default `cadenceTicks` (300). Out-of-range values are clamped and the clamped value is logged.
 - A wait ends early when a wakeup trigger fires (`new_project_visible`, `stage_change`, `wire_exhausted`), checked every `wakeCheckTicks`.
-- A run ends at `maxDecisions` (400) or when the total game time reaches `maxTicks` (3,000,000), whichever comes first (end reason `tick_budget`). The final wait is cut at the budget.
-- Observations show ticks used and left, and decisions used and left.
-- All four numbers (`minWaitTicks`, `maxWaitTicks`, `maxTicks`, `maxDecisions`) are part of the run condition.
+- A run has a **target** N, one of the checkpoints 400, 1000 or 3000 (default 400): a budget of N decisions and N x 7,500 game ticks (400 gives 3,000,000). It ends at the first of: N decisions (`max_decisions`), N x 7,500 ticks (`tick_budget`, the final wait is cut at the budget), endgame, stuck, a spending cap (`budget_exhausted`) or the user stopping it (`agent_stopped`). Observations show ticks used and left, and decisions used and left, against the target.
+- Every run is also scored at each **checkpoint** it reaches (see below), so a long run is optional and a partial run still counts.
+- `minWaitTicks`, `maxWaitTicks`, `checkpoints` and `ticksPerDecision` are part of the run condition. The target and the spending caps are not: they are recorded in `run_start.meta`, so runs with different targets share one condition.
+- The wait of every checkpoint decision (400, 1000, 3000) and of the target decision is never cut short by a wakeup trigger, so the game state at checkpoint N is the same whatever the run's target.
+- Waits advance in steps of `wakeCheckTicks`; a step is cut short so it lands exactly on the next checkpoint's tick budget (N x 7,500 ticks), again whatever the target.
+
+## Budget checkpoints
+
+`CHECKPOINTS = [400, 1000, 3000]` and `TICKS_PER_DECISION = 7500` (`packages/env/src/config.ts`). Checkpoint N means N decisions and N x 7,500 game ticks. For each checkpoint N within the run's target, the session logs one `checkpoint` event at the first moment the run has used N decisions (the end of the N-th decision's wait) or N x 7,500 ticks, whichever comes first. If the tick budget is reached in the middle of a wait, the step is cut so the clock is exactly N x 7,500 ticks (`clockMs` = N x 75,000) and `seq` is the decision whose wait was running. After logging, the run continues if the target is larger. If the run ends before reaching a checkpoint, that checkpoint has no event.
+
+Replay checks every `checkpoint` event: it advances to `clockMs`, and the snapshot hash and `totalClips` must equal the logged `snapHash` and `totalClips`. The verifier also requires an event for every checkpoint the run reached and rejects events at the wrong moment.
+
+The leaderboard format is the `checkpoints` object of `summary.json`, below.
 
 How it is written depends on the interface: a `"wait"` field in the reply JSON (`json`, `narrated`), a `wait` argument on every tool (`tools`), or `--wait=<ticks>` on `pnpm play act`.
 
@@ -54,12 +64,14 @@ One JSON object per line in `<runId>.jsonl`. Required fields below; extra fields
 
 | Event | Fields |
 | --- | --- |
-| `run_start` | `tsWall`, `meta: { eventSchema: 2, model, harness, seed, agent: "llm" \| "scripted" \| "external", agentLabel?, configVersion, condition }` |
+| `run_start` | `tsWall`, `meta: { eventSchema: 2, model, harness, seed, agent: "llm" \| "scripted" \| "external", agentLabel?, configVersion, target, caps, condition }`. `target` is the run's decision target (a checkpoint); `caps` are its own spending caps `{ maxLlmCalls, maxTotalTokens, maxUsdEstimate }`. Neither is part of the condition |
 | `obs` | `seq`, `ticks`, `clockMs`, `trigger`, `snapHash`. Logged once per decision, right before the decision, from the snapshot the decision is based on |
 | `llm_req` | `seq`, `attempt` (0-based repair attempt), `model`, `reqHash` (sha256 hex of `JSON.stringify(messages)`) |
 | `llm_resp` | `seq`, `attempt`, `usage`, `content` (string), `toolCalls` (array or null) |
 | `action` | `seq`, `ticks`, `clockMs`, `action`, `waitTicks` (after clamping), `result` ("ok" or failure reason), `detail?`, `source` ("llm" \| "scripted" \| "external" \| "fallback_noop"), `fromAttempt` (the `llm_resp.attempt` it was parsed from, or null) |
-| `milestone` | unchanged |
+| `milestone` | `id`, `ticks` (the game's tick counter when reached). Logged before the `checkpoint` of the same step |
+| `checkpoint` | `n` (the checkpoint, one of `condition.checkpoints`, at most the target), `seq` (decisions made so far), `clockMs` (virtual ms), `totalClips`, `snapHash` (`hashSnapshot` of the snapshot at that moment). At most once per N, in increasing N. Replay checks `snapHash` and `totalClips` at the same `seq` and `clockMs` |
+| `autosave` | `ticks`. A periodic save of the game state (`checkpoint.json`); not a budget checkpoint and ignored by verification. (Older logs call it `checkpoint` without an `n`.) |
 | `run_end` | `reason`, `ticks`, `clockMs`, `finalSnapHash`, `totals` |
 
 Rules:
@@ -72,17 +84,58 @@ Rules:
 
 1. Create the env with the logged seed and call `newRun()`. The clock is at 0.
 2. For each `action` event in order: advance by `(clockMs - now) / 10` ticks (must be a whole number); take a snapshot; its hash must equal the matching `obs.snapHash`; execute the action; the result must equal the logged `result`.
+   For each `checkpoint` event (in log order, after the action of its `seq`): advance to its `clockMs`; the snapshot hash must equal `snapHash` and `totalClips` must equal the logged value.
 3. Advance to `run_end.clockMs`; the final snapshot hash must equal `run_end.finalSnapHash`.
-4. Recompute the summary from the event log (`summarizeLines`) and compare it with the submitted `summary.json`.
+4. Recompute the summary from the event log (`summarizeLines`), including `checkpoints`, and compare it with the submitted `summary.json`.
 
-## Official conditions
+A run may end for any reason except a crash: `completed_max`, `completed_ticks`, `completed_endgame`, `stuck`, `budget_exhausted` and `stopped_by_agent` all verify and can be submitted. `crashed` runs are rejected.
 
-`submissions/official.json` lists the accepted condition ids. Maintainers edit it when a new official configuration is opened:
+## Summary (`summary.json`)
 
 ```json
 {
-  "configVersion": "v2",
-  "conditions": { "<conditionId>": { "track": "model", "harness": "narrated", "note": "400 decisions" } },
+  "runId": "...", "model": "...", "harness": "...", "seed": 1, "agent": "llm", "condition": { },
+  "status": "completed_max", "primaryScore": 69, "milestones": { "first_clip": 1 }, "milestonePoints": 50,
+  "totalClips": 92999.25, "ticksUsed": 116001, "decisions": 400,
+  "tokens": { "prompt": 0, "completion": 0 }, "usdEstimate": 0, "llmCalls": 0,
+  "checkpoints": {
+    "400": { "score": 69, "milestonePoints": 50, "milestones": { "first_clip": 1 }, "totalClips": 92999.25, "ticks": 116000, "decisions": 400 }
+  }
+}
+```
+
+- `status` comes from the end reason: `endgame` completed_endgame, `max_decisions` completed_max, `tick_budget` completed_ticks, `stuck`, `budget_exhausted`, `crashed`, `agent_stopped` stopped_by_agent.
+- `checkpoints` is keyed by N. Each entry: `score` (`scoreFromMilestonesAndClips(milestones, totalClips)`), `milestonePoints`, `milestones` (`{ id: tick reached }`), `totalClips`, `ticks` (virtual-clock ticks used; `ticksUsed` is the game's own counter, one warm-up tick higher) and `decisions`.
+- **"400" is always present.** If the run ended before 400 decisions and 3,000,000 ticks, it is the final state.
+- A larger N is present only if it is at most the run's target and the run reached it (a `checkpoint` event exists) or ended in endgame (then it is the final state).
+- A milestone counts at checkpoint N if it was reached by that moment: its tick is at or before the checkpoint's clock and within its decision count. The log order encodes this (milestones are logged before the checkpoint of their step).
+- `primaryScore` is the score of the largest included checkpoint, so it equals the final score whenever the target was reached. `milestones`, `totalClips`, `ticksUsed` and `decisions` at the top level describe the final state of the run.
+
+Verification recomputes `checkpoints` from the log and compares them with `summary.json`.
+
+## Official conditions
+
+The run condition (`buildCondition` in `packages/runner/src/runner.ts`, `RunCondition` in `@pb/score`) is everything that must match for two runs to be comparable. Since `v3` it does **not** hold the target or the spending caps, so one condition per harness and agent kind covers all targets:
+
+```json
+{
+  "configVersion": "v3",
+  "checkpoints": [400, 1000, 3000],
+  "ticksPerDecision": 7500,
+  "env": { "cadenceTicks": 300, "minWaitTicks": 100, "maxWaitTicks": 10000, "wakeCheckTicks": 25, "stuckTicks": 6000, "wakeupTriggers": ["new_project_visible", "stage_change", "wire_exhausted"], "checkpointEveryDecisions": 50, "headless": true },
+  "gameRevision": "...", "timingPolicy": "virtual-clock-v2", "agent": "llm", "harness": "narrated",
+  "temperature": 0.2, "maxTokens": 4096, "repairLimit": 2, "promptHash": "..."
+}
+```
+
+(`promptHash` is computed from the prompt for the default target, so it does not depend on the run's target. The prompt itself states the run's actual target.)
+
+`submissions/official.json` lists the accepted condition ids. Maintainers edit it (`pnpm tsx packages/runner/scripts/official.ts --write`) when a new official configuration is opened:
+
+```json
+{
+  "configVersion": "v3",
+  "conditions": { "<conditionId>": { "track": "model", "harness": "narrated", "note": "checkpoints 400/1000/3000 decisions (7,500 ticks each), wait 100-10000" } },
   "seeds": [1, 2, 3]
 }
 ```
@@ -112,7 +165,7 @@ Limits: `events.jsonl.gz` ≤ 5 MB, other files ≤ 64 KB, no other files. `pnpm
 ```json
 {
   "generatedAt": "...",
-  "configVersion": "v2",
+  "configVersion": "v3",
   "rows": [{
     "key": "<model> | <setup>",
     "track": "model" | "agent",

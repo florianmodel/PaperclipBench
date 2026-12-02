@@ -3,7 +3,7 @@
 // configuration. Usage: pnpm tsx packages/runner/scripts/official.ts [--write]
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { DEFAULT_MATRIX, GAME_REVISION, resolveGameIdentity } from "@pb/env";
+import { CHECKPOINTS, DEFAULT_MATRIX, GAME_REVISION, TICKS_PER_DECISION, resolveGameIdentity } from "@pb/env";
 import { computeConditionId } from "@pb/score";
 import { buildCondition } from "../src/runner.js";
 
@@ -18,7 +18,7 @@ for (const [track, agent] of [["model", "llm"], ["agent", "external"]] as const)
     const env = DEFAULT_MATRIX.env;
     conditions[id] = {
       track, harness,
-      note: `${DEFAULT_MATRIX.maxDecisions} decisions, ${env.maxTicks.toLocaleString("en-US")} ticks, wait ${env.minWaitTicks}-${env.maxWaitTicks}`,
+      note: `checkpoints ${CHECKPOINTS.join("/")} decisions (${TICKS_PER_DECISION.toLocaleString("en-US")} ticks each), wait ${env.minWaitTicks}-${env.maxWaitTicks}`,
     };
   }
 }

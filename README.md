@@ -32,8 +32,8 @@ The fairness contract every run is held to:
 - **Vanilla game mirror, self-hosted.** A stock copy of Universal Paperclips is fetched once via `pnpm setup:game` from a pinned commit of a third-party GitHub mirror ([`jgmize/paperclips`](https://github.com/jgmize/paperclips)) and served locally by the harness. The game files' sha256 is pinned too: setup refuses a download that doesn't match, and runs refuse an installed copy whose files were edited.
 - **Deterministic virtual clock.** The page's timers are replaced by a virtual clock: game time moves only when the runner advances it, never while a model is thinking or because a machine is faster. Together with the seeded RNG, a run is fully determined by its seed and the actions taken at each tick, so any run can be replayed exactly. `pnpm tsx packages/runner/scripts/determinism.ts` checks this.
 - **Identical action vocabulary & observation harnesses for all models.** Within a harness, every model sees the same snapshot content (including the result of its previous action) and can take only the same whitelisted actions. Harnesses differ only in format.
-- **Game-time budget, chosen by the player.** Each decision is an action plus how long to let the game run before the next one: 100 to 10,000 ticks, default 300. A wait ends early when a wakeup trigger fires (`new_project_visible`, `stage_change`, `wire_exhausted`; checked every 25 ticks). A run gets 400 decisions and 3,000,000 game ticks, whichever runs out first, so managing time is part of the skill. A run counts as stuck after 6,000 ticks without any state change.
-- **Per-run caps.** Default limits: 400 decisions, 1,200 LLM calls (always 3 × the decision budget, so reply-repair retries don't eat into decisions), 2M total tokens, $10 estimated spend. The cap is checked before each call, so the last allowed reply is always used.
+- **Game-time budget, chosen by the player.** Each decision is an action plus how long to let the game run before the next one: 100 to 10,000 ticks, default 300. A wait ends early when a wakeup trigger fires (`new_project_visible`, `stage_change`, `wire_exhausted`; checked every 25 ticks). A run has a target of 400, 1,000 or 3,000 decisions (default 400), and N decisions come with N x 7,500 game ticks (400 decisions: 3,000,000 ticks); the run ends at whichever runs out first, so managing time is part of the skill. Every run is scored at each checkpoint (400, 1,000, 3,000) it reaches, so long runs are optional and a partial run still counts. A run counts as stuck after 6,000 ticks without any state change.
+- **Per-run caps.** Default limits for a 400-decision run: 1,200 LLM calls (always 3 × the decision target, so reply-repair retries don't eat into decisions), 2M total tokens, $10 estimated spend; they scale with the target. Lower the dollar cap with `--max-usd=<x>`. The cap is checked before each call, so the last allowed reply is always used. Caps are not part of the condition: a run that stops at its cap is just a shorter run.
 - **Fixed sampling.** Every request uses temperature 0.2 and `max_tokens` 4096.
 - **Scripted-bot gate as environment proof.** The scripted integration gate must reach stage 2 before model runs are trusted. It fails if the game mirror is missing. This verifies the stage-1 path, not full-game completion; later stages need separate validation before making full-game claims.
 
@@ -54,7 +54,7 @@ test -e .env || cp .env.example .env  # preserve existing keys; edit privately
 Free pipeline check (no API key needed):
 
 ```
-pnpm bench --agent=scripted --model=scripted --harness=narrated --max=150
+pnpm bench --agent=scripted --model=scripted --harness=narrated --max=400
 ```
 
 Stage-2 integration gate (slow: the game needs well over a million ticks to reach stage 2; requires the fetched game):
@@ -84,10 +84,13 @@ pnpm bench --model=opencode/kimi-k2.6 --provider=opencode --harness=json
 | `--model` | `openai/gpt-4o-mini` | Registry slug, see `packages/agents/src/registry.ts` |
 | `--harness` | `narrated` | `narrated`, `json` or `tools` |
 | `--seeds` | `1` | Comma-separated game RNG seeds; one run per seed |
-| `--max` | `400` | Decision budget per run |
+| `--max` | `400` | The run's target: `400`, `1000` or `3000` decisions (N decisions and N x 7,500 game ticks) |
+| `--max-usd` | scales with `--max` ($10 at 400) | Lower the estimated spending cap in dollars; the expected cost is printed before the run |
 | `--agent` | `llm` | `llm`, or `scripted` for the free deterministic bot |
 | `--provider` | from registry | `openrouter` or `opencode` |
 | `--results` | `results/` | Results root directory |
+
+Press Ctrl-C once to stop a run cleanly: the current decision is finished, the run ends as `agent_stopped`, `summary.json` is written and the command exits 0 (the run can still be verified and submitted). A second Ctrl-C exits immediately.
 
 ## Taking part
 
@@ -134,7 +137,7 @@ Edit `MODEL_REGISTRY` in [`packages/agents/src/registry.ts`](packages/agents/src
 
 Each run writes an event log (`<run_id>.jsonl`), periodic `checkpoint.json`, and a final `summary.json` under `results/runs/<run_id>/`. Completed runs are cached. Interrupted, crashed, or invalid run directories are never automatically resumed: checkpoints omit full random, timer, and conversation state. Preserve the artifacts and review prior spending before an explicitly planned retry in a fresh results root. Event logs (schema 2) record the virtual time and a snapshot hash at every decision, which is what replay verification checks. Results from before the virtual clock (config `v1`) are not comparable and are not reused.
 
-Summaries record the effective environment, caps, decision budget, game revision, harness, agent type, timing policy, sampling settings (temperature, `max_tokens`, repair limit) and a hash of the harness prompt. Aggregation accepts one matching condition cohort and refuses to mix incompatible runs. Legacy summaries without full provenance and `crashed` runs (infrastructure failures, not model results) are excluded and counted under `excluded` in `results.json`.
+Summaries record the effective environment, the checkpoints, game revision, harness, agent type, timing policy, sampling settings (temperature, `max_tokens`, repair limit) and a hash of the harness prompt. Aggregation accepts one matching condition cohort and refuses to mix incompatible runs. Legacy summaries without full provenance and `crashed` runs (infrastructure failures, not model results) are excluded and counted under `excluded` in `results.json`.
 
 For a dedicated results root containing one cohort:
 

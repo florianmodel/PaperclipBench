@@ -1,5 +1,5 @@
 import path from "node:path";
-import { DEFAULT_MATRIX } from "@pb/env";
+import { CHECKPOINTS, DEFAULT_MATRIX } from "@pb/env";
 
 export type PlayHarness = "json" | "narrated" | "tools";
 
@@ -11,6 +11,7 @@ export interface StartArgs {
   model: string;
   /** Absolute results root. */
   results: string;
+  /** The run's target: a checkpoint value (decisions). */
   max: number;
 }
 
@@ -39,7 +40,7 @@ export function parseStartArgs(argv: string[], cwd: string = process.cwd()): Sta
       if (!/^\d+$/.test(value) || Number(value) < 1) throw new Error(`invalid seed '${value}' (positive integer)`);
       out.seed = Number(value);
     } else if (key === "max") {
-      if (!/^\d+$/.test(value) || Number(value) < 1) throw new Error(`invalid max '${value}' (positive integer)`);
+      if (!/^\d+$/.test(value) || !CHECKPOINTS.includes(Number(value))) throw new Error(`invalid max '${value}' (a checkpoint: ${CHECKPOINTS.join(", ")})`);
       out.max = Number(value);
     } else if (key === "model") {
       if (!MODEL_RE.test(value.trim())) throw new Error(`invalid model '${value}' (1-80 characters: letters, digits and . _ : / + @ -, e.g. claude-opus-5-5)`);

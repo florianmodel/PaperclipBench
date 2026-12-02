@@ -8,6 +8,7 @@ import {
   GAME_REVISION,
   capsForDecisions,
   resolveGameIdentity,
+  ticksForDecisions,
   type MatrixConfig,
 } from "@pb/env";
 import { getHarness } from "@pb/harnesses";
@@ -48,6 +49,7 @@ export function summaryText(sum: RunSummary, results: string, note = ""): string
     `Run ended: ${sum.status}${note}`,
     `runId: ${sum.runId}`,
     `score: ${sum.primaryScore} (${ms} milestones, ${Math.round(sum.totalClips)} clips, ${sum.ticksUsed} ticks)`,
+    `checkpoints: ${Object.entries(sum.checkpoints ?? {}).map(([n, c]) => `${n}: ${c.score}`).join(", ")}`,
     `Show your owner this score and ask before submitting. To submit: ${submitCommand(sum.runId, results)}`,
   ].join("\n");
 }
@@ -116,7 +118,7 @@ class PlayDaemon {
     const snap = this.session.currentSnapshot;
     const used = this.obs ? this.obs.seq - 1 : this.session.seq;
     const max = this.st.maxDecisions;
-    const maxTicks = DEFAULT_MATRIX.env.maxTicks;
+    const maxTicks = ticksForDecisions(max);
     const ticks = this.session.clockMs / MS_PER_TICK;
     const ids = [...this.milestones];
     const score = scoreFromMilestonesAndClips(ids, snap.totalClips);

@@ -2,14 +2,15 @@ import { ActionSchema, stageOf, type Action, type Snapshot } from "@pb/env";
 import { budgetLine, compactSnapshot, fmt, lastActionText, splitWait, waitRules } from "./shared.js";
 import type { Budget, Harness, LastAction, ParseResult } from "./types.js";
 
-export const SYSTEM_PROMPT = `You are playing "Universal Paperclips", an incremental optimization game. Goal: maximize total paperclips; progress through manufacturing, then global matter conversion, then universal von Neumann probe expansion. Each turn you receive the current situation and a list of available actions. Reply with ONE action as a JSON object like {"type":"make_clips","n":10}, {"type":"buy_project","id":"projectButton7"}, or {"type":"raise_probe_stat","stat":"speed"}. Action types you may use are exactly those listed. Prefer buying affordable projects; keep wire stocked; expand aggressively. ${waitRules('Optionally add a "wait" number (game ticks) to the same JSON object, e.g. {"type":"buy_wire","wait":2000}.')}`;
+export const narratedSystemPrompt = (target?: number): string => `You are playing "Universal Paperclips", an incremental optimization game. Goal: maximize total paperclips; progress through manufacturing, then global matter conversion, then universal von Neumann probe expansion. Each turn you receive the current situation and a list of available actions. Reply with ONE action as a JSON object like {"type":"make_clips","n":10}, {"type":"buy_project","id":"projectButton7"}, or {"type":"raise_probe_stat","stat":"speed"}. Action types you may use are exactly those listed. Prefer buying affordable projects; keep wire stocked; expand aggressively. ${waitRules('Optionally add a "wait" number (game ticks) to the same JSON object, e.g. {"type":"buy_wire","wait":2000}.', target)}`;
+export const SYSTEM_PROMPT = narratedSystemPrompt();
 
 const NEGATIONS = new Set(["not", "dont", "don't", "never", "avoid", "no", "without", "cannot", "can't", "shouldn't", "wont", "won't"]);
 
 export class NarratedHarness implements Harness {
   id = "narrated" as const;
-  systemPrompt(): string {
-    return SYSTEM_PROMPT;
+  systemPrompt(target?: number): string {
+    return narratedSystemPrompt(target);
   }
   render(s: Snapshot, last?: LastAction | null, budget?: Budget): string {
     const lines: string[] = [];

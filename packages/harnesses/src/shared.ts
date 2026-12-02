@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { DEFAULT_ENV, DEFAULT_MAX_DECISIONS, type Snapshot, type ProjectObs } from "@pb/env";
+import { DEFAULT_ENV, DEFAULT_MAX_DECISIONS, ticksForDecisions, type Snapshot, type ProjectObs } from "@pb/env";
 import type { Budget, Harness, LastAction } from "./types.js";
 
 export function fmt(n: number): string {
@@ -24,7 +24,11 @@ export function lastActionText(last: LastAction): string {
 /** Bump when any harness render template changes shape. */
 export const TEMPLATE_REV = "3";
 
-/** Hash of the harness's prompt/template text; part of the run condition. */
+/**
+ * Hash of the harness's prompt/template text; part of the run condition. It hashes the prompt for
+ * the default target, so it does not depend on the run's own target (the target only changes the
+ * budget numbers in the prompt, and is recorded in run_start meta).
+ */
 export function promptFingerprint(h: Harness): string {
   return createHash("sha256")
     .update(JSON.stringify([h.id, TEMPLATE_REV, h.systemPrompt()]))
@@ -36,10 +40,10 @@ export function budgetLine(b: Budget): string {
   return `Decisions: ${fmt(b.decisionsUsed)} used, ${fmt(b.decisionsLeft)} left | Game ticks: ${fmt(b.ticksUsed)} used, ${fmt(b.ticksLeft)} left`;
 }
 
-/** Budget and wait rules, shared by every harness prompt (the numbers come from the run condition defaults). */
-export function waitRules(how: string): string {
+/** Budget and wait rules, shared by every harness prompt. `target` is the run's decision budget; its tick budget follows from it. */
+export function waitRules(how: string, target: number = DEFAULT_MAX_DECISIONS): string {
   const e = DEFAULT_ENV;
-  return `Time: each decision is one action plus how long the game then runs before your next decision. ${how} Allowed wait: ${e.minWaitTicks} to ${e.maxWaitTicks} game ticks (default ${e.cadenceTicks}; values outside the range are clamped). A wait also ends early if something important happens (a new project appears, the stage changes, wire runs out). The run ends after ${DEFAULT_MAX_DECISIONS} decisions or ${e.maxTicks.toLocaleString("en-US")} game ticks in total, whichever comes first. Every observation shows decisions and ticks used and left. Long waits early on waste game time; later in the run they let you save decisions.`;
+  return `Time: each decision is one action plus how long the game then runs before your next decision. ${how} Allowed wait: ${e.minWaitTicks} to ${e.maxWaitTicks} game ticks (default ${e.cadenceTicks}; values outside the range are clamped). A wait also ends early if something important happens (a new project appears, the stage changes, wire runs out). The run ends after ${target} decisions or ${ticksForDecisions(target).toLocaleString("en-US")} game ticks in total, whichever comes first. Every observation shows decisions and ticks used and left. Long waits early on waste game time; later in the run they let you save decisions.`;
 }
 
 /**

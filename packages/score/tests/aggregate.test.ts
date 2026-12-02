@@ -21,11 +21,12 @@ function fakeSummary(runId: string, primaryScore: number): RunSummary {
     tokens: { prompt: 10, completion: 5 },
     usdEstimate: 0.01,
     llmCalls: 2,
+    checkpoints: { "400": { score: primaryScore, milestonePoints: 5, milestones: { first_clip: 10 }, totalClips: 100, ticks: 500, decisions: 2 } },
     condition: {
       configVersion: "v1-test",
-      maxDecisions: 100,
-      env: { cadenceTicks: 300, minWaitTicks: 100, maxWaitTicks: 10000, maxTicks: 3000000, wakeCheckTicks: 25, stuckTicks: 6000, wakeupTriggers: [], checkpointEveryDecisions: 50, headless: true },
-      caps: { maxLlmCalls: 10, maxTotalTokens: 1000, maxUsdEstimate: 1 },
+      checkpoints: [400, 1000, 3000],
+      ticksPerDecision: 7500,
+      env: { cadenceTicks: 300, minWaitTicks: 100, maxWaitTicks: 10000, wakeCheckTicks: 25, stuckTicks: 6000, wakeupTriggers: [], checkpointEveryDecisions: 50, headless: true },
       gameRevision: "game-1",
       timingPolicy: "virtual-clock-v2",
       agent: "test-agent",
@@ -117,7 +118,7 @@ describe("mergeResults", () => {
     const runsDir = path.join(root, "runs");
     const a = fakeSummary("a", 100);
     const b = fakeSummary("b", 200);
-    b.condition = { ...b.condition!, maxDecisions: 200 };
+    b.condition = { ...b.condition!, ticksPerDecision: 5000 };
     await seedRun(runsDir, "a", a);
     await seedRun(runsDir, "b", b);
     await expect(mergeResults(root)).rejects.toThrow("incompatible condition cohorts");

@@ -16,8 +16,8 @@ function fnSpec(name: string, description: string, parameters: Record<string, un
 
 export class ToolsHarness implements Harness {
   id = "tools" as const;
-  systemPrompt(): string {
-    return `You maximize paperclip production in Universal Paperclips by calling exactly one action tool per turn. Prefer affordable projects; keep wire stocked; expand aggressively once probes unlock. ${waitRules('Every tool takes an optional integer "wait" argument (game ticks).')}`;
+  systemPrompt(target?: number): string {
+    return `You maximize paperclip production in Universal Paperclips by calling exactly one action tool per turn. Prefer affordable projects; keep wire stocked; expand aggressively once probes unlock. ${waitRules('Every tool takes an optional integer "wait" argument (game ticks).', target)}`;
   }
   render(s: Snapshot, last?: LastAction | null, budget?: Budget): string {
     const stage = stageOf(s);

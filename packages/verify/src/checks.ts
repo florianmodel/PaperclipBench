@@ -36,6 +36,11 @@ export function checkIntegrity(events: Ev[], summary: Ev | undefined, track: "mo
   if (!isRecord(meta)) errors.push("log: run_start.meta missing");
   else {
     if (meta.eventSchema !== 2) errors.push(`log: run_start.meta.eventSchema is ${String(meta.eventSchema)}, expected 2`);
+    const cpList = (summary?.condition ?? meta.condition)?.checkpoints;
+    if (!Array.isArray(cpList) || !cpList.every((n: unknown) => Number.isInteger(n) && (n as number) > 0)) errors.push("log: condition.checkpoints missing or malformed");
+    else if (!Number.isInteger(meta.target) || !cpList.includes(meta.target)) errors.push(`log: run_start.meta.target ${String(meta.target)} is not a checkpoint (${cpList.join(", ")})`);
+    if (!Number.isInteger((summary?.condition ?? meta.condition)?.ticksPerDecision) || (summary?.condition ?? meta.condition).ticksPerDecision <= 0) errors.push("log: condition.ticksPerDecision missing or malformed");
+    if (meta.caps !== undefined && !isRecord(meta.caps)) errors.push("log: run_start.meta.caps is not an object");
     if (summary) {
       for (const k of ["model", "harness", "seed", "agent"]) {
         if (meta[k] !== summary[k]) errors.push(`log: run_start.meta.${k} (${String(meta[k])}) != summary.${k} (${String(summary[k])})`);
@@ -100,19 +105,24 @@ export function checkIntegrity(events: Ev[], summary: Ev | undefined, track: "mo
     if (typeof a.result !== "string") errors.push(`log: seq ${a.seq} action.result missing`);
   }
 
-  errors.push(...checkWaits(events, act, cond));
-  if (track === "model") errors.push(...checkModelTrack(events, act, cond));
+  const target = isRecord(meta) && Number.isInteger(meta.target) ? (meta.target as number) : undefined;
+  if (target !== undefined && act.size > target) errors.push(`log: ${act.size} decisions exceed the target ${target}`);
+  errors.push(...checkWaits(events, act, cond, target));
+  errors.push(...checkCheckpoints(events, act, cond, target));
+  if (track === "model") errors.push(...checkModelTrack(events, act, cond, isRecord(meta) && isRecord(meta.caps) ? (meta.caps as Record<string, number>) : undefined));
   return errors;
 }
 
-/** Each action carries a waitTicks inside the condition's range; the clock never runs longer than that wait, and total time stays within maxTicks. */
-function checkWaits(events: Ev[], act: Map<number, Ev>, cond: RunCondition | undefined): string[] {
+/** Each action carries a waitTicks inside the condition's range; the clock never runs longer than that wait, and total time stays within the target's tick budget (target x ticksPerDecision). */
+function checkWaits(events: Ev[], act: Map<number, Ev>, cond: RunCondition | undefined, target: number | undefined): string[] {
   const errors: string[] = [];
   const env = isRecord(cond?.env) ? (cond!.env as Partial<EnvConfig>) : undefined;
-  const min = env?.minWaitTicks, max = env?.maxWaitTicks, maxTicks = env?.maxTicks;
-  if (typeof min !== "number" || typeof max !== "number" || typeof maxTicks !== "number") {
-    return ["wait: condition.env lacks minWaitTicks, maxWaitTicks or maxTicks"];
+  const min = env?.minWaitTicks, max = env?.maxWaitTicks;
+  if (typeof min !== "number" || typeof max !== "number") {
+    return ["wait: condition.env lacks minWaitTicks or maxWaitTicks"];
   }
+  const tpd = cond?.ticksPerDecision;
+  const maxTicks = typeof tpd === "number" && target !== undefined ? target * tpd : undefined;
   for (const a of act.values()) {
     const w = a.waitTicks;
     if (typeof w !== "number" || !Number.isInteger(w) || w < min || w > max) errors.push(`wait: seq ${a.seq} waitTicks ${String(w)} is not an integer in [${min}, ${max}]`);
@@ -126,11 +136,59 @@ function checkWaits(events: Ev[], act: Map<number, Ev>, cond: RunCondition | und
     // A wait may end early (wakeup trigger, run end) but never late.
     if ((nextClock - a.clockMs) / 10 > a.waitTicks) errors.push(`wait: seq ${seq} ran ${(nextClock - a.clockMs) / 10} ticks, longer than its waitTicks ${a.waitTicks}`);
   });
-  if (end && typeof end.clockMs === "number" && end.clockMs / 10 > maxTicks) errors.push(`wait: run used ${end.clockMs / 10} ticks, over maxTicks ${maxTicks}`);
+  if (maxTicks !== undefined && end && typeof end.clockMs === "number" && end.clockMs / 10 > maxTicks) errors.push(`wait: run used ${end.clockMs / 10} ticks, over maxTicks ${maxTicks}`);
   return errors;
 }
 
-function checkModelTrack(events: Ev[], act: Map<number, Ev>, cond: RunCondition | undefined): string[] {
+/**
+ * Budget checkpoint events: each N is a condition checkpoint within the target, logged once, in
+ * order, at the first moment the run had used N decisions or N x ticksPerDecision ticks; and every
+ * checkpoint the run reached has an event. (Replay checks their hashes and clips.)
+ */
+export function checkCheckpoints(events: Ev[], act: Map<number, Ev>, cond: RunCondition | undefined, target: number | undefined): string[] {
+  const errors: string[] = [];
+  const list = Array.isArray(cond?.checkpoints) ? cond!.checkpoints : undefined;
+  const tpd = cond?.ticksPerDecision;
+  if (!list || typeof tpd !== "number" || target === undefined) return errors; // reported where the condition/meta are checked
+  const seqs = [...act.keys()].sort((x, y) => x - y);
+  const end = events.find((e) => e.t === "run_end");
+  const cps = events.filter((e) => e.t === "checkpoint" && e.n !== undefined);
+  const seen = new Set<number>();
+  let lastN = 0;
+  for (const c of cps) {
+    const where = `checkpoint ${String(c.n)}`;
+    if (!list.includes(c.n) || c.n > target) { errors.push(`checkpoints: ${where} is not a checkpoint within the target ${target}`); continue; }
+    if (seen.has(c.n)) errors.push(`checkpoints: duplicate ${where}`);
+    seen.add(c.n);
+    if (c.n < lastN) errors.push(`checkpoints: ${where} is out of order`);
+    lastN = Math.max(lastN, c.n);
+    if (typeof c.snapHash !== "string" || !/^[0-9a-f]{64}$/.test(c.snapHash)) errors.push(`checkpoints: ${where} snapHash missing or malformed`);
+    if (typeof c.totalClips !== "number" || !Number.isFinite(c.totalClips)) errors.push(`checkpoints: ${where} totalClips missing`);
+    if (!Number.isInteger(c.seq) || c.seq < 1 || c.seq > c.n || !act.has(c.seq)) { errors.push(`checkpoints: ${where} has invalid seq ${String(c.seq)}`); continue; }
+    if (!Number.isInteger(c.clockMs) || c.clockMs % 10 !== 0) { errors.push(`checkpoints: ${where} has invalid clockMs ${String(c.clockMs)}`); continue; }
+    const limitMs = c.n * tpd * 10;
+    const startMs = act.get(c.seq)!.clockMs;
+    const i = seqs.indexOf(c.seq);
+    const waitEndMs = i + 1 < seqs.length ? act.get(seqs[i + 1]!)!.clockMs : end?.clockMs;
+    if (c.clockMs < startMs || (typeof waitEndMs === "number" && c.clockMs > waitEndMs)) errors.push(`checkpoints: ${where} clockMs ${c.clockMs} is outside the wait of decision ${c.seq}`);
+    // Either the tick budget was reached exactly (steps are cut to land on it), or the N-th decision's wait ended first.
+    const byTicks = c.clockMs === limitMs;
+    const byDecisions = c.seq === c.n && c.clockMs < limitMs && c.clockMs === waitEndMs;
+    if (!byTicks && !byDecisions) errors.push(`checkpoints: ${where} (seq ${c.seq}, clockMs ${c.clockMs}) is neither at ${c.n * tpd} ticks nor at the end of decision ${c.n}'s wait`);
+  }
+  // Every checkpoint within the target that the run reached must be logged.
+  const decisions = seqs.length;
+  const endClock = typeof end?.clockMs === "number" ? end.clockMs : 0;
+  const reason = end?.reason;
+  for (const n of list) {
+    if (n > target || seen.has(n)) continue;
+    const reached = endClock >= n * tpd * 10 || decisions > n || (decisions === n && reason !== "endgame" && reason !== "stuck" && reason !== "crashed");
+    if (reached) errors.push(`checkpoints: checkpoint ${n} was reached (${decisions} decisions, ${endClock / 10} ticks) but has no event`);
+  }
+  return errors;
+}
+
+function checkModelTrack(events: Ev[], act: Map<number, Ev>, cond: RunCondition | undefined, caps: Record<string, number> | undefined): string[] {
   const errors: string[] = [];
   const reqs = events.filter((e) => e.t === "llm_req");
   const resps = events.filter((e) => e.t === "llm_resp");
@@ -146,7 +204,8 @@ function checkModelTrack(events: Ev[], act: Map<number, Ev>, cond: RunCondition 
   for (const k of respKeys.keys()) if (!reqKeys.has(k)) errors.push(`llm: llm_resp ${k} has no llm_req`);
   for (const [k, n] of reqKeys) if (n > 1) errors.push(`llm: duplicate llm_req ${k}`);
 
-  const caps = isRecord(cond?.caps) ? (cond!.caps as Record<string, number>) : undefined;
+  // `caps` are the run's own declared caps (run_start meta), not part of the condition: this only
+  // checks that the runner kept to what it declared.
   let prompt = 0, completion = 0;
   let beforeLast = 0;
   for (const r of resps) {
@@ -235,6 +294,14 @@ export function checkSummary(lines: string[], summary: Ev): { errors: string[]; 
   if (summary.decisions !== undefined) num("decisions", summary.decisions, re.decisions);
   if (summary.status !== re.status) errors.push(`summary: status is ${String(summary.status)} in summary.json but ${String(re.status)} in the log`);
   if (stable(summary.milestones) !== stable(re.milestones)) errors.push("summary: milestones differ from the log");
+  if (!isRecord(summary.checkpoints) || !isRecord(summary.checkpoints["400"])) errors.push('summary: checkpoints must include "400"');
+  const have = isRecord(summary.checkpoints) ? summary.checkpoints : {};
+  const want = (re as unknown as { checkpoints: Record<string, Ev> }).checkpoints;
+  for (const k of new Set([...Object.keys(have), ...Object.keys(want)])) {
+    if (!have[k]) errors.push(`summary: checkpoints["${k}"] is missing from summary.json but present in the log`);
+    else if (!want[k]) errors.push(`summary: checkpoints["${k}"] is in summary.json but the log does not support it`);
+    else if (stable(have[k]) !== stable(want[k])) errors.push(`summary: checkpoints["${k}"] differs from the log (summary.json ${stable(have[k])}, log ${stable(want[k])})`);
+  }
   num("tokens.prompt", summary.tokens?.prompt, re.tokens.prompt);
   num("tokens.completion", summary.tokens?.completion, re.tokens.completion);
   return { errors, recomputed: re };

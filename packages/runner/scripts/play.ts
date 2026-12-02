@@ -2,7 +2,7 @@ import { defaultStateDir } from "../src/play/state.js";
 import { splitActArgs, cmdAct, cmdEnd, cmdObserve, cmdStart, cmdStatus } from "../src/play/client.js";
 
 const USAGE = `usage:
-  pnpm play start --model=<model id> --harness=narrated --seed=1 --label="<name and model>" [--results=results] [--max=400]
+  pnpm play start --model=<model id> --harness=narrated --seed=1 --label="<name and model>" [--results=results] [--max=400|1000|3000]
   pnpm play observe
   pnpm play act '<action JSON>' [--wait=<ticks>]
   pnpm play status
