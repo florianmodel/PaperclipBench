@@ -24,7 +24,7 @@
     color: var(--ink);
     font: 13px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif;
   }
-  main { max-width: 1040px; margin: 0 auto; padding: 18px 16px 48px; }
+  main { max-width: 1240px; margin: 0 auto; padding: 18px 16px 48px; }
 
   /* Header: a counter first, everything else after. */
   .masthead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; }
@@ -68,7 +68,7 @@
   .banner { border: 1px solid var(--line); padding: 8px 10px; margin-bottom: 16px; background: #f4f4f4; }
 
   /* Two columns like a control panel; stacks on narrow screens. */
-  .columns { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+  .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 28px; align-items: start; margin-top: 22px; }
   @media (max-width: 760px) { .columns { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
 
   h2 { font-size: 15px; margin: 0 0 2px; }
@@ -87,12 +87,14 @@
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--soft); vertical-align: middle; white-space: nowrap; }
   th { font-weight: bold; font-size: 11px; border-bottom: 1px solid var(--line); }
+  @media (max-width: 900px) { .opt { display: none; } th, td { padding: 4px 4px; } }
+  @media (max-width: 560px) { .opt2, td.player .avatar { display: none; } th, td { padding: 4px 3px; } td.model { max-width: 84px; } td.player { max-width: 84px; overflow: hidden; text-overflow: ellipsis; } }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   tr.row-button { cursor: pointer; }
   tr.row-button:hover td { background: #f2f2f2; }
   tr.human td { background: #fffbe0; }
   tr.human td:first-child { font-weight: bold; }
-  .model { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+  .model { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
 
   /* Score bars are paperclips unbent into wire. */
   .wire { display: block; overflow: visible; }
@@ -171,43 +173,41 @@
     </div>
   </div>
 
-  <div class="columns">
-    <div>
-      <section class="panel" id="boardSection">
-        <h2>Leaderboard</h2>
-        <hr>
-        <p class="note" id="boardNote">verified runs, best per (model, setup). Ranked by score, then fewer ticks, then fewer decisions.</p>
-        <div class="filters" id="boardFilters"></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr>
-              <th>#</th><th>model</th><th>setup</th><th class="num">score</th><th>wire</th>
-              <th class="num">ticks</th><th class="num">decisions</th><th class="num">tokens</th>
-              <th>player</th><th></th><th></th>
-            </tr></thead>
-            <tbody id="board"></tbody>
-          </table>
-        </div>
-        <div class="detail" id="boardDetail" aria-live="polite"></div>
-      </section>
-      <section class="panel" id="localSection" hidden>
-        <h2>Local results</h2>
-        <hr>
-        <p class="note" id="cohortNote">official cohort: loading</p>
-        <div class="filters" id="filters"></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr>
-              <th>#</th><th>model</th><th>harness</th><th class="num">seed</th>
-              <th class="num">score</th><th>wire</th><th>status</th><th class="num">ticks</th><th class="num">tokens</th>
-            </tr></thead>
-            <tbody id="ledger"></tbody>
-          </table>
-        </div>
-        <div class="detail" id="detail" aria-live="polite"></div>
-      </section>
+  <section class="panel" id="boardSection">
+    <h2>Leaderboard</h2>
+    <hr>
+    <p class="note" id="boardNote">verified runs, best per (model, setup). Ranked by score, then fewer ticks, then fewer decisions.</p>
+    <div class="filters" id="boardFilters"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>#</th><th>model</th><th>setup</th><th class="num">score</th><th class="opt2">wire</th>
+          <th class="num">ticks</th><th class="num opt">decisions</th><th class="num opt">tokens</th>
+          <th>player</th><th class="opt"></th><th class="opt2"></th>
+        </tr></thead>
+        <tbody id="board"></tbody>
+      </table>
     </div>
+    <div class="detail" id="boardDetail" aria-live="polite"></div>
+  </section>
+  <section class="panel" id="localSection" hidden>
+    <h2>Local results</h2>
+    <hr>
+    <p class="note" id="cohortNote">official cohort: loading</p>
+    <div class="filters" id="filters"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>#</th><th>model</th><th>harness</th><th class="num opt2">seed</th>
+          <th class="num">score</th><th class="opt2">wire</th><th class="opt">status</th><th class="num">ticks</th><th class="num opt">tokens</th>
+        </tr></thead>
+        <tbody id="ledger"></tbody>
+      </table>
+    </div>
+    <div class="detail" id="detail" aria-live="polite"></div>
+  </section>
 
+  <div class="columns">
     <div>
       <section class="panel">
         <h2>Cohort</h2>
@@ -235,8 +235,8 @@
     <div class="table-wrap">
       <table>
         <thead><tr>
-          <th>model</th><th>harness</th><th>agent</th><th class="num">seed</th>
-          <th class="num">score</th><th>status</th><th class="num">ticks</th><th class="num">tokens</th>
+          <th>model</th><th class="opt2">harness</th><th class="opt">agent</th><th class="num opt2">seed</th>
+          <th class="num">score</th><th class="opt">status</th><th class="num">ticks</th><th class="num opt">tokens</th>
         </tr></thead>
         <tbody id="observedLedger"></tbody>
       </table>
@@ -244,7 +244,7 @@
   </details>
 
   <footer>
-    <p>Conditions: vanilla game mirror, tick-accelerated, identical action space per harness. Ranking: score, then fewer ticks, then fewer decisions.</p>
+    <p>Conditions: pinned game copy on a deterministic virtual clock, identical action space per harness. Ranking: score, then fewer ticks, then fewer decisions.</p>
     <p>Score = milestone points + min(200, floor(4 &middot; log10(1 + clips))). Your clicks are scored with the same formula. They are not ranked, but you do win every token tiebreak.</p>
     <p><a href="https://www.decisionproblem.com/paperclips/" target="_blank" rel="noopener">Universal Paperclips</a> is a game by Frank Lantz &copy; Everybody House Games. <a href="https://www.decisionproblem.com/paperclips/" target="_blank" rel="noopener">Play the original</a>. This benchmark automates a privately fetched copy for research and is not affiliated with the game.</p>
   </footer>
@@ -504,13 +504,13 @@
         <td class="model" title="${esc(r.model)}">${esc(r.human ? r.model : scrambled(short(r.model)))}${r.selfReported ? ' <span class="sr" title="model name declared by the participant, not verified">self-reported</span>' : ''}</td>
         <td class="setup harness-cell">${esc(r.human ? r.setup : scrambled(r.setup))}</td>
         <td class="num"><b>${r.score}</b></td>
-        <td>${wire(r.score / max)}</td>
+        <td class="opt2">${wire(r.score / max)}</td>
         <td class="num">${r.ticks === null || r.ticks === undefined ? dash : fmt(r.ticks)}</td>
-        <td class="num">${r.decisions === null || r.decisions === undefined ? dash : fmt(r.decisions)}</td>
-        <td class="num">${r.tokens === null ? dash : fmt(r.tokens)}</td>
-        <td>${r.human ? 'you' : handleCell(r.github)}</td>
-        <td>${r.verified ? '<span class="badge" title="replayed by CI">verified</span>' : ''}</td>
-        <td class="attempts">${r.attempts ? `best of ${r.attempts}` : ''}</td>
+        <td class="num opt">${r.decisions === null || r.decisions === undefined ? dash : fmt(r.decisions)}</td>
+        <td class="num opt">${r.tokens === null ? dash : fmt(r.tokens)}</td>
+        <td class="player">${r.human ? 'you' : handleCell(r.github)}</td>
+        <td class="opt">${r.verified ? '<span class="badge" title="replayed by CI">verified</span>' : ''}</td>
+        <td class="attempts opt2">${r.attempts ? `best of ${r.attempts}` : ''}</td>
       </tr>`;
     }).join('') || `<tr><td colspan="11">${board ? 'No verified submissions match this filter yet.' : 'No leaderboard data yet. Press the button above to be the first contestant.'}</td></tr>`;
   }
@@ -554,12 +554,12 @@
         <td class="num">${rank}</td>
         <td class="model" title="${esc(r.model)}">${esc(scrambled(short(r.model)))}</td>
         <td class="harness-cell">${esc(scrambled(r.harness))}</td>
-        <td class="num">${esc(r.seed ?? '')}</td>
+        <td class="num opt2">${esc(r.seed ?? '')}</td>
         <td class="num"><b>${num(r.primaryScore)}</b></td>
-        <td>${wire(num(r.primaryScore) / max)}</td>
-        <td>${esc(r.status)}</td>
+        <td class="opt2">${wire(num(r.primaryScore) / max)}</td>
+        <td class="opt">${esc(r.status)}</td>
         <td class="num">${fmt(r.ticksUsed)}</td>
-        <td class="num">${fmt(totalTokens(r))}</td>
+        <td class="num opt">${fmt(totalTokens(r))}</td>
       </tr>`;
     }).join('') || `<tr><td colspan="9">${ranked.length ? 'No runs match this filter.' : 'No local runs yet.'}</td></tr>`;
   }
@@ -634,13 +634,13 @@
     $('#observedLedger').innerHTML = observed.map((r) => `
       <tr class="row-button" data-run-id="${esc(r.runId)}">
         <td class="model" title="${esc(r.model)}">${esc(short(r.model))}</td>
-        <td>${esc(r.harness)}</td>
-        <td>${esc(r.agent ?? '')}</td>
-        <td class="num">${esc(r.seed ?? '')}</td>
+        <td class="opt2">${esc(r.harness)}</td>
+        <td class="opt">${esc(r.agent ?? '')}</td>
+        <td class="num opt2">${esc(r.seed ?? '')}</td>
         <td class="num">${num(r.primaryScore)}</td>
-        <td>${esc(r.status)}</td>
+        <td class="opt">${esc(r.status)}</td>
         <td class="num">${fmt(r.ticksUsed)}</td>
-        <td class="num">${fmt(totalTokens(r))}</td>
+        <td class="num opt">${fmt(totalTokens(r))}</td>
       </tr>`).join('');
   }
 
