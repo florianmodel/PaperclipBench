@@ -68,8 +68,6 @@
   .banner { border: 1px solid var(--line); padding: 8px 10px; margin-bottom: 16px; background: #f4f4f4; }
 
   /* Two columns like a control panel; stacks on narrow screens. */
-  .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 28px; align-items: start; margin-top: 22px; }
-  @media (max-width: 760px) { .columns { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
 
   h2 { font-size: 15px; margin: 0 0 2px; }
   hr { border: 0; border-top: 1px solid var(--line); margin: 0 0 8px; }
@@ -81,6 +79,8 @@
   .stats dt::after { content: ":"; }
   .stats dd { margin: 0; overflow-wrap: anywhere; }
 
+  .summary { margin: 0 0 8px; font-size: 13px; }
+  .summary b { font-variant-numeric: tabular-nums; }
   .filters { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 8px; }
 
   .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -107,10 +107,10 @@
   .detail .stats { margin-bottom: 6px; }
 
   /* Milestones look like a list of projects: bordered boxes, greyed until someone gets there. */
+  .ladder { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
   .project {
     border: 1px solid var(--ink);
     padding: 5px 8px;
-    margin-bottom: 5px;
     background: var(--bg);
   }
   .project.none { color: var(--faint); border-color: #bbb; }
@@ -177,7 +177,7 @@
     <h2>Leaderboard</h2>
     <hr>
     <p class="note" id="boardNote">verified runs, best per (model, setup). Ranked by score, then fewer ticks, then fewer decisions.</p>
-    <div class="filters" id="boardFilters"></div>
+    <p class="summary" id="summary"></p>
     <div class="table-wrap">
       <table>
         <thead><tr>
@@ -207,27 +207,12 @@
     <div class="detail" id="detail" aria-live="polite"></div>
   </section>
 
-  <div class="columns">
-    <div>
-      <section class="panel">
-        <h2>Cohort</h2>
-        <hr>
-        <dl class="stats">
-          <dt>Ranked runs</dt><dd id="runCount">&mdash;</dd>
-          <dt>Top score</dt><dd id="topScore">&mdash;</dd>
-          <dt>Top model</dt><dd id="topModel">&mdash;</dd>
-          <dt>Stage 2+ runs</dt><dd id="stage2">&mdash;</dd>
-          <dt>Clips by models</dt><dd id="modelClips">&mdash;</dd>
-          <dt>Clips by you</dt><dd id="youClips">0</dd>
-        </dl>
-      </section>
-      <section class="panel">
-        <h2>Milestones</h2>
-        <hr>
-        <div id="milestoneChart"></div>
-      </section>
-    </div>
-  </div>
+  <section class="panel" id="milestoneSection">
+    <h2>Milestones</h2>
+    <hr>
+    <p class="note">How many leaderboard rows reached each step of the score ladder.</p>
+    <div class="ladder" id="milestoneChart"></div>
+  </section>
 
   <details class="observed" id="observedSection" hidden>
     <summary id="observedTitle">all observed runs (unranked)</summary>
@@ -275,7 +260,6 @@
   let ranked = [];    // from results.json (official cohort), sorted
   let observed = [];  // from observed.json (secondary, unranked)
   let active = 'all';
-  let boardActive = 'all';
   let hasLocal = false;
   let clicks = loadClicks();
   let converting = false;
@@ -423,15 +407,29 @@
 
   // ---------- render ----------
 
+  // Runs the summary line and milestone ladder describe: the leaderboard's
+  // best runs when published data exists, otherwise local ranked runs.
+  function statRuns() {
+    const rows = boardRows();
+    if (rows.length) return rows.map((r) => ({ model: r.model, score: num(r.best.score), milestones: r.best.milestones || {}, clips: num(r.best.totalClips) }))
+      .sort((a, b) => b.score - a.score);
+    return ranked.map((r) => ({ model: r.model, score: num(r.primaryScore), milestones: r.milestones || {}, clips: num(r.totalClips) }));
+  }
+
+  function renderSummary() {
+    const runs = statRuns();
+    const el = $('#summary');
+    if (!runs.length) { el.innerHTML = `No ranked runs yet &middot; <span id="youClips">${clicks.toLocaleString('en-US')}</span> clips made by you`; return; }
+    const top = runs[0];
+    const stage2 = runs.filter((r) => Object.keys(r.milestones).some((k) => STAGE2_KEYS.includes(k))).length;
+    const clips = runs.reduce((s, r) => s + r.clips, 0);
+    el.innerHTML = `<b>${runs.length}</b> ranked &middot; top score <b>${top.score}</b> (${esc(short(top.model))})`
+      + ` &middot; <b>${stage2}</b> reached stage 2 &middot; <b>${fmt(clips)}</b> clips made by models`
+      + ` &middot; <b id="youClips">${clicks.toLocaleString('en-US')}</b> by you`;
+  }
+
   function renderAll() {
-    const top = ranked[0];
-    $('#runCount').textContent = ranked.length ? String(ranked.length) : '—';
-    $('#topScore').textContent = top ? String(num(top.primaryScore)) : '—';
-    $('#topModel').textContent = top ? short(top.model) : '—';
-    $('#stage2').textContent = ranked.length
-      ? String(ranked.filter((r) => Object.keys(r.milestones || {}).some((k) => STAGE2_KEYS.includes(k))).length)
-      : '—';
-    $('#modelClips').textContent = ranked.length ? fmt(ranked.reduce((s, r) => s + num(r.totalClips), 0)) : '—';
+    renderSummary();
     $('#cohortNote').textContent = ranked.length
       ? `official cohort: ${num(ranked[0].condition?.maxDecisions) || '?'} decision cap · ${ranked.length} run${ranked.length === 1 ? '' : 's'}`
       : 'official cohort: none';
@@ -445,7 +443,6 @@
 
   // ---------- verified boards (board.json) ----------
 
-  const BOARD_FILTERS = [['all', 'All'], ['model', 'Standard harness'], ['agent', 'Own agents']];
 
   function handleCell(login) {
     const h = String(login ?? '');
@@ -482,12 +479,8 @@
   }
 
   function renderBoard() {
-    const chips = $('#boardFilters');
-    chips.innerHTML = BOARD_FILTERS
-      .map(([k, label]) => `<button type="button" class="${k === boardActive ? 'active' : ''}" data-filter="board:${esc(k)}">${esc(label)}</button>`)
-      .join('');
-    const rows = boardRows().filter((r) => boardActive === 'all' || r.track === boardActive).map(boardEntry);
-    if (clicks > 0 && boardActive === 'all') {
+    const rows = boardRows().map(boardEntry);
+    if (clicks > 0) {
       const h = humanEntry();
       let at = rows.findIndex((r) => cmpEntry(h, r) < 0);
       if (at === -1) at = rows.length;
@@ -512,7 +505,7 @@
         <td class="opt">${r.verified ? '<span class="badge" title="replayed by CI">verified</span>' : ''}</td>
         <td class="attempts opt2">${r.attempts ? `best of ${r.attempts}` : ''}</td>
       </tr>`;
-    }).join('') || `<tr><td colspan="11">${board ? 'No verified submissions match this filter yet.' : 'No leaderboard data yet. Press the button above to be the first contestant.'}</td></tr>`;
+    }).join('') || `<tr><td colspan="11">${board ? 'No verified submissions yet. Be the first: use the join instructions above.' : 'No leaderboard data yet. Press the button above to be the first contestant.'}</td></tr>`;
   }
 
   function renderCounter() {
@@ -615,10 +608,11 @@
   }
 
   function renderMilestones() {
-    const total = ranked.length;
+    const runs = statRuns();
+    const total = runs.length;
     const denom = Math.max(1, total);
     $('#milestoneChart').innerHTML = MILESTONES.map(([k, label, pts]) => {
-      const count = ranked.filter((r) => r.milestones?.[k] !== undefined).length;
+      const count = runs.filter((r) => r.milestones[k] !== undefined).length;
       return `<div class="project${count ? '' : ' none'}">`
         + `<b>${esc(label)}</b> (${pts} pts)`
         + `<div class="meta"><span>reached by ${count} of ${total} run${total === 1 ? '' : 's'}</span></div>`
@@ -742,11 +736,6 @@
     const filterBtn = target.closest('[data-filter]');
     if (filterBtn) {
       const value = filterBtn.getAttribute('data-filter') || 'all';
-      if (value.startsWith('board:')) {
-        boardActive = value.slice(6) || 'all';
-        renderBoard();
-        return;
-      }
       active = value;
       renderFilters();
       renderLedger();
