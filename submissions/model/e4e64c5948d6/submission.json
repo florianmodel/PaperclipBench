@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "track": "model",
+  "github": "florianmodel",
+  "runId": "e4e64c5948d6",
+  "model": "anthropic/claude-haiku-5.5",
+  "harness": "narrated",
+  "seed": 1,
+  "submittedAt": "2026-12-02T23:09:14.578Z",
+  "tool": {
+    "version": "0.1.0",
+    "commit": "ea3742bb5f0b5532f778e0ccb88990a0c47a8e9c"
+  }
+}
