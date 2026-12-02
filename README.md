@@ -21,7 +21,7 @@ A milestone-ladder composite score (0–1000 base points) plus a clip bonus:
 | `space_75` | 75 |
 | `endgame` | 200 |
 
-- **Clip bonus**: `min(200, floor(40 · log10(1 + totalClips)))`.
+- **Clip bonus**: `min(200, floor(4 · log10(1 + totalClips)))`: 4 points per order of magnitude, reaching 200 at 10^50 clips, late in the probe stage.
 - **Tiebreakers**: equal scores rank by fewer game ticks used, then fewer decisions. Tokens are reported but not used, because agent runs can't count them.
 - **Status outcomes**: `completed_endgame`, `completed_max`, `stuck`, `budget_exhausted`, `crashed`.
 

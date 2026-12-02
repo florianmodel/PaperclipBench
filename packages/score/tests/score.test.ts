@@ -17,9 +17,12 @@ const INPUT: RunSummaryInput = {
 
 describe("clipBonus", () => {
   it("is 0 at 0 clips", () => expect(clipBonus(0)).toBe(0));
-  it("hits the exact 200 cap at 100k clips (40*log10(100001) ~= 200.0008)", () =>
-    expect(clipBonus(100_000)).toBe(200));
-  it("is 160 at 9999 clips (40*log10(10000))", () => expect(clipBonus(9_999)).toBe(160));
+  it("is 16 at 9999 clips (4*log10(10000))", () => expect(clipBonus(9_999)).toBe(16));
+  it("is 25 at 3M clips, far from the cap in stage 1", () => expect(clipBonus(3_000_000)).toBe(25));
+  it("caps at 200 from 10^50 clips", () => {
+    expect(clipBonus(1e50)).toBe(200);
+    expect(clipBonus(3e55)).toBe(200);
+  });
   it("clamps negative input to 0", () => expect(clipBonus(-5)).toBe(0));
 });
 
@@ -82,7 +85,7 @@ describe("summarizeLines", () => {
     expect(s.ticksUsed).toBe(42);
     // Single source of math: primaryScore must equal the shared helper.
     expect(s.primaryScore).toBe(scoreFromMilestonesAndClips(["first_clip"], 250_000));
-    expect(s.primaryScore).toBe(205); // 5 + clipBonus capped at 200
+    expect(s.primaryScore).toBe(26); // 5 + floor(4*log10(250001)) = 5 + 21
   });
 
   it("skips malformed lines silently", () => {

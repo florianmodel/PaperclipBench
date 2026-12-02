@@ -65,6 +65,22 @@ export const MODEL_REGISTRY: Record<string, ModelInfo> = {
     usdPerMTokIn: 0.1,
     usdPerMTokOut: 0.2,
   },
+  "anthropic/claude-haiku-5.5": {
+    slug: "anthropic/claude-haiku-5.5",
+    provider: "openrouter",
+    label: "Claude Haiku 5.5",
+    ctxTokens: 1_000_000,
+    usdPerMTokIn: 0.1,
+    usdPerMTokOut: 0.5,
+  },
+  "anthropic/claude-sonnet-5.5": {
+    slug: "anthropic/claude-sonnet-5.5",
+    provider: "openrouter",
+    label: "Claude Sonnet 5.5",
+    ctxTokens: 1_000_000,
+    usdPerMTokIn: 2,
+    usdPerMTokOut: 10,
+  },
   "qwen/qwen3.7-flash": {
     slug: "qwen/qwen3.7-flash",
     provider: "openrouter",

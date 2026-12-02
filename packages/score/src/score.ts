@@ -1,8 +1,10 @@
 import type { RunEndTotals } from "./events.js";
 import { MILESTONES } from "./milestones.js";
 
+// 4 points per order of magnitude, capped at 200 (10^50 clips, late in the
+// probe stage), so the bonus keeps separating runs at every stage of the game.
 export function clipBonus(totalClips: number): number {
-  return Math.min(200, Math.floor(40 * Math.log10(1 + Math.max(0, totalClips))));
+  return Math.min(200, Math.floor(4 * Math.log10(1 + Math.max(0, totalClips))));
 }
 
 export function milestonePoints(ids: string[]): number {

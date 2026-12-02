@@ -244,7 +244,7 @@
 
   <footer>
     <p>Conditions: vanilla game mirror, tick-accelerated, identical action space per harness. Ranking: score, then fewer ticks, then fewer decisions.</p>
-    <p>Score = milestone points + min(200, floor(40 &middot; log10(1 + clips))). Your clicks are scored with the same formula. They are not ranked, but you do win every token tiebreak.</p>
+    <p>Score = milestone points + min(200, floor(4 &middot; log10(1 + clips))). Your clicks are scored with the same formula. They are not ranked, but you do win every token tiebreak.</p>
     <p>Universal Paperclips &copy; Frank Lantz / Everybody House Games. This benchmark automates a privately fetched copy for research.</p>
   </footer>
 </main>
@@ -312,17 +312,17 @@
 
   // Same formula as packages/score/src/score.ts.
   function clipBonus(clips) {
-    return Math.min(200, Math.floor(40 * Math.log10(1 + Math.max(0, clips))));
+    return Math.min(200, Math.floor(4 * Math.log10(1 + Math.max(0, clips))));
   }
   function humanScore(n) {
     return n > 0 ? 5 + clipBonus(n) : 0;
   }
   function clicksNeededFor(score) {
-    // Smallest n with 5 + floor(40·log10(1+n)) >= score (bonus caps at 200).
+    // Smallest n with 5 + floor(4·log10(1+n)) >= score (bonus caps at 200).
     const need = score - 5;
     if (need > 200) return Infinity;
     if (need <= 0) return 1;
-    return Math.max(1, Math.ceil(Math.pow(10, need / 40) - 1));
+    return Math.max(1, Math.ceil(Math.pow(10, need / 4) - 1));
   }
 
   // Documented ranking: score desc, then ticks asc, then decisions asc (tokens are not a tiebreak).

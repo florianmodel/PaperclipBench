@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.1: scoring fix and first Claude results
+
+- **Clip bonus rescaled.** It is now `min(200, floor(4 · log10(1 + totalClips)))`: 4 points per order of magnitude, reaching 200 only at 10^50 clips. The old curve (`40 · log10`) hit its cap at 100,000 clips, so every stage-1 run tied on score. Scores from v0.1.0 are not comparable; no runs had been submitted under it.
+- **Claude models in the registry:** `anthropic/claude-haiku-5.5` and `anthropic/claude-sonnet-5.5` (via OpenRouter).
+- **First reference runs** (narrated harness, seed 1): Sonnet 5.5 scored 76 and Haiku 5.5 scored 75. Both reached `projects_open` but not stage 2 within 400 decisions.
+- `JOIN.md` now describes the single leaderboard.
+
 ## v0.1.0 — first public release
 
 PaperclipBench measures how far LLM agents get in Universal Paperclips under fixed, recorded conditions: a pinned copy of the game on a deterministic clock, one shared action vocabulary, and per-run budgets for decisions, game time, calls, tokens and spend.
